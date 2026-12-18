@@ -380,8 +380,34 @@ def process_recruiter_message(
         )
         ai_res = llm.chat_json(system_prompt, user_prompt, fallback)
         base = fallback()
-        classification = ai_res.get("classification") or base["classification"]
-        urgency = ai_res.get("urgency") or base["urgency"]
+        allowed_cats = {
+            "interview_invite",
+            "application_confirmation",
+            "recruiter_inquiry",
+            "technical_assessment",
+            "rejection",
+            "job_offer",
+            "follow_up_needed",
+            "cv_portfolio_request",
+        }
+        ai_cat = str(ai_res.get("classification") or "").strip().lower()
+        if ai_cat not in allowed_cats or (
+            base["classification"] != "recruiter_inquiry" and ai_cat != base["classification"]
+        ):
+            classification = base["classification"]
+        else:
+            classification = ai_cat
+
+        urgency_rank = {"low": 0, "normal": 1, "high": 2, "urgent": 3}
+        ai_urg = str(ai_res.get("urgency") or "").strip().lower()
+        base_urg = base["urgency"]
+        if classification == "application_confirmation":
+            urgency = "low"
+        elif ai_urg not in urgency_rank or urgency_rank[ai_urg] < urgency_rank[base_urg]:
+            urgency = base_urg
+        else:
+            urgency = ai_urg
+
         thread_summary = ai_res.get("thread_summary") or base["thread_summary"]
         ai_reasoning = ai_res.get("ai_reasoning") or base["ai_reasoning"]
         suggested_followup_days = ai_res.get(
