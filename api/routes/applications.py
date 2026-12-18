@@ -1,0 +1,337 @@
+"""Per-user application drafting, approval, CV selection, PDF downloads, and tracking endpoints."""
+
+import re
+from typing import List, Optional
+
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
+from sqlalchemy.orm import Session
+
+from api.dependencies import get_current_user
+from api.schemas import (
+    ApplicationApproveRequest,
+    ApplicationPrepareRequest,
+    ApplicationRejectRequest,
+    ApplicationResponse,
+    ApplicationSelectCVRequest,
+    ApplicationStatusUpdateRequest,
+    ApplicationSubmitRequest,
+    CustomCVPreviewRequest,
+    CustomCVPreviewResponse,
+    FollowUpResponse,
+    InterviewResponse,
+    MessageResponse,
+)
+from database.models import User
+from database.session import get_db
+from services.application_service import (
+    approve_application,
+    get_application_detail,
+    list_applications,
+    reject_application,
+    select_application_cv,
+    submit_application,
+    update_application_status,
+)
+from services.communication_service import get_application_communication_history
+from services.job_service import get_job_detail
+from services.pdf_service import render_text_to_pdf_bytes
+from services.safety_service import DuplicateApplicationError, SafetyPolicyError
+
+router = APIRouter(prefix="/api/applications", tags=["Applications"])
+
+
+def _safe_filename(value: str, fallback: str = "document") -> str:
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]+", "_", (value or "").strip()).strip("_")
+    return cleaned[:60] or fallback
+
+
+@router.get("", response_model=List[ApplicationResponse])
+def get_applications(
+    status: Optional[str] = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=200),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> List[ApplicationResponse]:
+    """List applications for current_user ordered by newest first."""
+    apps = list_applications(db, status=status, limit=limit, user_id=current_user.id)
+    return [ApplicationResponse.model_validate(a) for a in apps]
+
+
+@router.get("/{application_id}", response_model=ApplicationResponse)
+def get_application(
+    application_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Retrieve a single application owned by current_user."""
+    app = get_application_detail(db, application_id, user_id=current_user.id)
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.post("/preview", response_model=CustomCVPreviewResponse)
+def preview_custom_cv(
+    payload: CustomCVPreviewRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CustomCVPreviewResponse:
+    """Preview job-specific tailored CV, cover letter, match breakdown & grounding check before saving."""
+    detail = get_job_detail(db, payload.job_id, user_id=current_user.id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Job #{payload.job_id} not found.")
+
+    from agents.application_agent import preview_customized_application
+
+    preview = preview_customized_application(
+        db=db,
+        job_id=payload.job_id,
+        preferred_cv_id=payload.preferred_cv_id,
+        screening_questions=payload.screening_questions,
+        user_id=current_user.id,
+    )
+    return CustomCVPreviewResponse.model_validate(preview)
+
+
+@router.post("/prepare", response_model=ApplicationResponse, status_code=201)
+def prepare_application(
+    payload: ApplicationPrepareRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Use Application Agent + CV & Portfolio Intelligence to draft tailored application."""
+    detail = get_job_detail(db, payload.job_id, user_id=current_user.id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Job #{payload.job_id} not found.")
+
+    try:
+        from agents.application_agent import prepare_application_for_job
+    except ImportError as exc:
+        raise HTTPException(
+            status_code=501, detail=f"ApplicationAgent not available yet: {exc}"
+        ) from exc
+
+    try:
+        app = prepare_application_for_job(
+            db=db,
+            job_id=payload.job_id,
+            screening_questions=payload.screening_questions,
+            preferred_cv_id=payload.preferred_cv_id,
+            submission_method=payload.submission_method,
+            notes=payload.notes,
+            user_id=current_user.id,
+        )
+    except DuplicateApplicationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return ApplicationResponse.model_validate(app)
+
+
+@router.get("/{application_id}/download-cv-pdf")
+def download_customized_cv_pdf(
+    application_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Generate and download the customized CV for this application as a clean PDF."""
+    app = get_application_detail(db, application_id, user_id=current_user.id)
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+
+    candidate_name = app.profile.full_name if app.profile else current_user.full_name
+    job_title = app.job.title if app.job else f"Application #{app.id}"
+    company = app.job.company if app.job else ""
+    subtitle = f"Tailored CV for {job_title}" + (f" at {company}" if company else "")
+
+    pdf_bytes = render_text_to_pdf_bytes(
+        title=f"{candidate_name} — Customized CV",
+        subtitle=subtitle,
+        body_markdown=app.customized_cv_markdown or "No customized CV content saved.",
+    )
+    fname = f"{_safe_filename(candidate_name)}_{_safe_filename(company or 'CV')}_CV.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.get("/{application_id}/download-cover-letter-pdf")
+def download_cover_letter_pdf(
+    application_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """Generate and download the customized cover letter as a clean PDF."""
+    app = get_application_detail(db, application_id, user_id=current_user.id)
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+
+    candidate_name = app.profile.full_name if app.profile else current_user.full_name
+    job_title = app.job.title if app.job else f"Application #{app.id}"
+    company = app.job.company if app.job else ""
+    subtitle = f"Cover Letter — {job_title}" + (f" at {company}" if company else "")
+
+    pdf_bytes = render_text_to_pdf_bytes(
+        title=f"{candidate_name} — Cover Letter",
+        subtitle=subtitle,
+        body_markdown=app.cover_letter or "No cover letter content saved.",
+    )
+    fname = f"{_safe_filename(candidate_name)}_{_safe_filename(company or 'CoverLetter')}_CoverLetter.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@router.patch("/{application_id}/select-cv", response_model=ApplicationResponse)
+def manual_select_cv(
+    application_id: int,
+    payload: ApplicationSelectCVRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Manually override which CV attachment is selected for current_user's application."""
+    try:
+        app = select_application_cv(
+            db,
+            application_id=application_id,
+            cv_id=payload.cv_id,
+            reason=payload.reason,
+            user_id=current_user.id,
+        )
+    except SafetyPolicyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.post("/{application_id}/approve", response_model=ApplicationResponse)
+def approve_app(
+    application_id: int,
+    payload: ApplicationApproveRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Approve (and optionally edit) a pending application before submission."""
+    try:
+        app = approve_application(
+            db,
+            application_id=application_id,
+            customized_cv_markdown=payload.customized_cv_markdown,
+            cover_letter=payload.cover_letter,
+            application_answers=payload.application_answers,
+            selected_cv_id=payload.selected_cv_id,
+            notes=payload.notes,
+            user_id=current_user.id,
+        )
+    except SafetyPolicyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.post("/{application_id}/reject", response_model=ApplicationResponse)
+def reject_app(
+    application_id: int,
+    payload: ApplicationRejectRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Reject/withdraw a pending application draft."""
+    app = reject_application(
+        db,
+        application_id=application_id,
+        reason=payload.reason,
+        user_id=current_user.id,
+    )
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.post("/{application_id}/submit", response_model=ApplicationResponse)
+def submit_app(
+    application_id: int,
+    payload: Optional[ApplicationSubmitRequest] = Body(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Submit an approved application (enforces approval, duplicate, and outdated-CV checks)."""
+    ack_outdated = payload.acknowledge_outdated_cv if payload else False
+    try:
+        app = submit_application(
+            db,
+            application_id=application_id,
+            acknowledge_outdated_cv=ack_outdated,
+            user_id=current_user.id,
+        )
+    except DuplicateApplicationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except SafetyPolicyError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.patch("/{application_id}/status", response_model=ApplicationResponse)
+def patch_app_status(
+    application_id: int,
+    payload: ApplicationStatusUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ApplicationResponse:
+    """Update application tracking status (interviewing, offer, rejected, etc.)."""
+    app = update_application_status(
+        db,
+        application_id=application_id,
+        status=payload.status,
+        notes=payload.notes,
+        user_id=current_user.id,
+    )
+    if app is None:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return ApplicationResponse.model_validate(app)
+
+
+@router.get("/{application_id}/communications")
+def get_application_communications(
+    application_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return full communication history for current_user's application."""
+    history = get_application_communication_history(
+        db, application_id, user_id=current_user.id
+    )
+    if not history:
+        raise HTTPException(
+            status_code=404, detail=f"Application #{application_id} not found."
+        )
+    return {
+        "application": ApplicationResponse.model_validate(history["application"]),
+        "messages": [MessageResponse.model_validate(m) for m in history["messages"]],
+        "interviews": [InterviewResponse.model_validate(i) for i in history["interviews"]],
+        "followups": [FollowUpResponse.model_validate(f) for f in history["followups"]],
+    }

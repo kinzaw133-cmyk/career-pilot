@@ -1,0 +1,97 @@
+[
+  {
+    "external_id": "sample-remotive-001",
+    "source": "sample",
+    "source_url": "https://example.com/jobs/junior-fullstack-nextjs-supabase",
+    "title": "Junior Full-Stack Developer (Next.js / TypeScript / Supabase)",
+    "company": "NovaStack Labs",
+    "location": "Remote (Worldwide)",
+    "remote_type": "remote",
+    "experience_level": "junior",
+    "employment_type": "Full-time",
+    "salary_range": "$45,000 - $65,000",
+    "description": "NovaStack Labs is seeking a Junior Full-Stack Developer to build responsive web applications using Next.js, React, TypeScript, and Tailwind CSS, backed by Supabase, PostgreSQL Row Level Security, and REST APIs. Ideal for builders with shipped portfolio projects and team collaboration experience.",
+    "requirements": [
+      "Experience with JavaScript, TypeScript, React.js, and Next.js",
+      "Backend & database experience with Supabase and PostgreSQL",
+      "Modern styling with Tailwind CSS and form validation (Zod / React Hook Form)",
+      "Collaborative Git & GitHub workflow experience"
+    ],
+    "skills_required": ["JavaScript", "TypeScript", "React.js", "Next.js", "Tailwind CSS", "Supabase", "PostgreSQL", "Git"]
+  },
+  {
+    "external_id": "sample-remotive-002",
+    "source": "sample",
+    "source_url": "https://example.com/jobs/junior-python-django-ai-developer",
+    "title": "Junior Python & Django AI Developer",
+    "company": "CloudBridge AI",
+    "location": "Remote",
+    "remote_type": "remote",
+    "experience_level": "entry-level",
+    "employment_type": "Full-time",
+    "salary_range": "$45,000 - $62,000",
+    "description": "Join CloudBridge AI as a Junior Python Developer working on Django and Django REST Framework (DRF) backends, OpenAI API integrations, voice/speech workflows, and PostgreSQL/SQLite persistence.",
+    "requirements": [
+      "Hands-on Python, Django, and Django REST Framework (DRF) experience",
+      "AI API / OpenAI API integration in real projects",
+      "Experience with PostgreSQL or SQLite and GitHub workflows"
+    ],
+    "skills_required": ["Python", "Django", "Django REST Framework (DRF)", "OpenAI API", "PostgreSQL", "SQLite", "Git"]
+  },
+  {
+    "external_id": "sample-arbeitnow-003",
+    "source": "sample",
+    "source_url": "https://example.com/jobs/junior-frontend-nextjs-tailwind",
+    "title": "Junior Frontend Developer (React / Next.js / Tailwind CSS)",
+    "company": "PixelCraft Studio",
+    "location": "Remote (Global)",
+    "remote_type": "remote",
+    "experience_level": "junior",
+    "employment_type": "Full-time",
+    "salary_range": "$40,000 - $58,000",
+    "description": "PixelCraft Studio is hiring a Junior Frontend Developer who crafts interactive UIs with React.js, Next.js, TypeScript, Tailwind CSS, Framer Motion, and Leaflet maps, integrating seamlessly with Supabase.",
+    "requirements": [
+      "Proficiency in JavaScript, TypeScript, React.js, and Next.js",
+      "Experience with Tailwind CSS, Framer Motion, or interactive maps",
+      "Familiarity integrating Supabase backends and Vercel deployments"
+    ],
+    "skills_required": ["JavaScript", "TypeScript", "React.js", "Next.js", "Tailwind CSS", "Framer Motion", "Supabase", "Vercel"]
+  },
+  {
+    "external_id": "sample-remotive-004",
+    "source": "sample",
+    "source_url": "https://example.com/jobs/associate-ai-voice-web-developer",
+    "title": "Entry-Level AI Web & Voice Application Developer",
+    "company": "Lumina Voice Systems",
+    "location": "Remote",
+    "remote_type": "remote",
+    "experience_level": "entry-level",
+    "employment_type": "Full-time",
+    "salary_range": "$50,000 - $68,000",
+    "description": "Help build conversational AI web interfaces combining Python/Django backends with JavaScript, Web Speech API, SpeechRecognition, and OpenAI API integrations.",
+    "requirements": [
+      "Built AI chatbot or voice-enabled web applications in Python/Django",
+      "Experience with Web Speech API or SpeechRecognition",
+      "Strong problem-solving and clean GitHub portfolio"
+    ],
+    "skills_required": ["Python", "Django", "JavaScript", "Web Speech API", "SpeechRecognition", "OpenAI API", "GitHub"]
+  },
+  {
+    "external_id": "sample-arbeitnow-005",
+    "source": "sample",
+    "source_url": "https://example.com/jobs/senior-rust-systems-architect",
+    "title": "Senior Rust Distributed Systems Architect",
+    "company": "CoreKernel Infra",
+    "location": "Onsite - San Francisco",
+    "remote_type": "onsite",
+    "experience_level": "senior",
+    "employment_type": "Full-time",
+    "salary_range": "$180,000 - $220,000",
+    "description": "Looking for a Senior Distributed Systems Architect with 8+ years of Rust, C++, Kubernetes, Raft consensus, and eBPF kernel development experience.",
+    "requirements": [
+      "8+ years production systems programming in Rust and C++",
+      "Deep Kubernetes and Linux kernel internals expertise"
+    ],
+    "skills_required": ["Rust", "C++", "Kubernetes", "Linux Kernel", "Distributed Systems"]
+  }
+]

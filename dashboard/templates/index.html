@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CareerPilot AI — Autonomous Job-Search Assistant</title>
+  <link rel="stylesheet" href="/static/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-logo">CP</div>
+      <div>
+        <h1>CareerPilot AI</h1>
+        <small id="candidate-subtitle">Loading candidate knowledge base...</small>
+      </div>
+    </div>
+    <div class="status-pills" id="integration-pills">
+      <span class="pill">Checking system...</span>
+    </div>
+  </header>
+
+  <main class="container">
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="overview">Overview</button>
+      <button class="tab-btn" data-tab="jobs">Matched Jobs</button>
+      <button class="tab-btn" data-tab="applications">Applications &amp; Approvals</button>
+      <button class="tab-btn" data-tab="cv-portfolio">CVs &amp; Portfolio</button>
+      <button class="tab-btn" data-tab="messages">Messages &amp; Interviews</button>
+      <button class="tab-btn" data-tab="followups">Follow-ups</button>
+      <button class="tab-btn" data-tab="profile">Profile &amp; Rules</button>
+    </nav>
+
+    <!-- OVERVIEW TAB -->
+    <section id="tab-overview" class="tab-panel active">
+      <div class="action-bar">
+        <button class="btn btn-primary" onclick="runOrchestration('discover_and_analyze')">Discover &amp; Analyze Jobs</button>
+        <button class="btn" onclick="runOrchestration('prepare_top_matches')">Prepare Top Applications</button>
+        <button class="btn" onclick="syncInbox()">Sync Recruiter Inbox</button>
+        <button class="btn" onclick="scanFollowups()">Scan Follow-ups</button>
+        <button class="btn btn-success" onclick="runOrchestration('full_cycle')">Run Full LangGraph Cycle</button>
+        <button class="btn" onclick="loadDashboard()">Refresh</button>
+      </div>
+
+      <div class="kpi-grid" id="kpi-grid"></div>
+      <div id="notifications-panel" style="margin-bottom:1.25rem;"></div>
+
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>Top Matched Jobs</h3>
+            <span class="muted">Ranked by compatibility</span>
+          </div>
+          <div id="overview-top-jobs"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Recent Agent &amp; Safety Activity</h3>
+            <span class="muted">Audit trail</span>
+          </div>
+          <div id="activity-feed"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- JOBS TAB -->
+    <section id="tab-jobs" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3>Job Discovery &amp; Manual Posting</h3>
+        </div>
+        <div class="form-row">
+          <div>
+            <label>Search Query</label>
+            <input type="text" id="discover-query" value="Junior Full-Stack Developer" />
+          </div>
+          <div>
+            <label>Sources (comma-separated)</label>
+            <input type="text" id="discover-sources" value="sample" />
+          </div>
+          <div>
+            <label>Filter Displayed Jobs</label>
+            <input type="text" id="job-filter-input" placeholder="Search title, company, skill..." oninput="renderJobs()" />
+          </div>
+        </div>
+        <div class="action-bar">
+          <button class="btn btn-primary" onclick="triggerDiscover()">Run Job Finder + Analyzer</button>
+          <button class="btn" onclick="toggleElement('manual-job-form')">+ Add Job Manually</button>
+        </div>
+
+        <div id="manual-job-form" style="display:none; margin-top:1rem; border-top:1px solid var(--border); padding-top:1rem;">
+          <div class="form-row">
+            <div><label>Job Title</label><input type="text" id="mj-title" placeholder="Junior Full-Stack Developer" /></div>
+            <div><label>Company</label><input type="text" id="mj-company" placeholder="Acme Tech" /></div>
+            <div><label>Location</label><input type="text" id="mj-location" value="Remote" /></div>
+            <div><label>Required Skills (comma-separated)</label><input type="text" id="mj-skills" placeholder="Next.js, TypeScript, Supabase, Python, Django" /></div>
+          </div>
+          <div><label>Description</label><textarea id="mj-desc" placeholder="Paste job description..."></textarea></div>
+          <div class="action-bar" style="margin-top:0.65rem;">
+            <button class="btn btn-success" onclick="submitManualJob()">Save &amp; Analyze Job</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="jobs-list"></div>
+    </section>
+
+    <!-- APPLICATIONS TAB -->
+    <section id="tab-applications" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3>Applications &amp; Human-in-the-Loop Approvals</h3>
+          <span class="pill warn">Approval Required Before Submission</span>
+        </div>
+        <p class="muted">Review customized cover letters, screening answers, recommended projects, and selected CV attachments before approving and submitting.</p>
+      </div>
+      <div id="applications-list"></div>
+    </section>
+
+    <!-- CVs & PORTFOLIO TAB -->
+    <section id="tab-cv-portfolio" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>Upload or Replace CV (PDF / DOCX)</h3>
+            <span class="pill ok">Original files preserved</span>
+          </div>
+          <form id="cv-upload-form" onsubmit="uploadCV(event)">
+            <div class="form-row">
+              <div><label>CV File (.pdf or .docx)</label><input type="file" id="cv-file" accept=".pdf,.docx,.txt" required /></div>
+              <div><label>Title</label><input type="text" id="cv-title" placeholder="Kinza Noor — Full-Stack CV v2" /></div>
+            </div>
+            <div class="form-row">
+              <div><label>Role Focus</label><input type="text" id="cv-role-focus" value="Full-Stack Developer" /></div>
+              <div>
+                <label>Replace Existing CV (Optional Versioning)</label>
+                <select id="cv-replace-select"><option value="">-- New CV / Auto group --</option></select>
+              </div>
+            </div>
+            <div class="action-bar">
+              <label style="display:flex; align-items:center; gap:0.4rem; margin:0;">
+                <input type="checkbox" id="cv-is-default" /> Set as default CV
+              </label>
+              <button type="submit" class="btn btn-primary">Upload &amp; Parse CV</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Portfolio &amp; GitHub Intelligence</h3>
+            <button class="btn btn-sm btn-primary" onclick="syncGitHub()">Sync GitHub API</button>
+          </div>
+          <div id="portfolio-links-box" style="margin-bottom:0.85rem;"></div>
+          <div id="github-repos-list"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3>Stored CV Versions</h3>
+          <span class="muted">Outdated versions are flagged automatically</span>
+        </div>
+        <div id="cv-list"></div>
+      </div>
+    </section>
+
+    <!-- MESSAGES & INTERVIEWS TAB -->
+    <section id="tab-messages" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <div>
+              <h3>Recruiter Inbox &amp; Email Intelligence</h3>
+              <div id="gmail-oauth-badge" class="muted">Checking Gmail OAuth 2.0 status...</div>
+            </div>
+            <div>
+              <button class="btn btn-sm" onclick="toggleElement('ingest-msg-form')">+ Simulate Recruiter Email</button>
+              <button class="btn btn-sm btn-primary" onclick="syncInbox()">Sync Gmail</button>
+            </div>
+          </div>
+
+          <div class="form-row" style="margin-bottom:0.75rem;">
+            <div>
+              <label>Filter by Category</label>
+              <select id="msg-filter-category" onchange="renderFilteredMessages()">
+                <option value="">All Job-Related Categories</option>
+                <option value="interview_invite">Interview Invitations</option>
+                <option value="job_offer">Job Offers</option>
+                <option value="technical_assessment">Technical Assessments</option>
+                <option value="cv_portfolio_request">CV / Portfolio Requests</option>
+                <option value="recruiter_inquiry">Recruiter Inquiries</option>
+                <option value="follow_up_needed">Follow-Up Needed</option>
+                <option value="application_confirmation">Application Confirmations</option>
+                <option value="rejection">Rejections</option>
+              </select>
+            </div>
+            <div>
+              <label>Filter by Status / Relevance</label>
+              <select id="msg-filter-status" onchange="renderFilteredMessages()">
+                <option value="job_related">Job-Related Only (Hide Promo/Spam)</option>
+                <option value="draft_pending_approval">Awaiting Approval Only</option>
+                <option value="sent">Sent History</option>
+                <option value="all">Include Ignored Non-Job</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="inbox-notifications-box" style="margin-bottom:0.85rem;"></div>
+
+          <div id="ingest-msg-form" style="display:none; margin-bottom:1rem; padding-bottom:1rem; border-bottom:1px solid var(--border);">
+            <div class="form-row">
+              <div><label>Sender Name</label><input type="text" id="msg-sender-name" value="Sarah HR" /></div>
+              <div><label>Sender Email</label><input type="email" id="msg-sender-email" value="sarah@novastack.example.com" /></div>
+            </div>
+            <div class="form-row">
+              <div><label>Subject</label><input type="text" id="msg-subject" value="Interview & Updated CV Request — Junior Full-Stack Role" /></div>
+            </div>
+            <div><label>Body</label><textarea id="msg-body">Hi Kinza, we liked your profile! Please share your latest CV, portfolio link, and your interview availability next week.</textarea></div>
+            <div class="action-bar" style="margin-top:0.6rem;">
+              <button class="btn btn-success btn-sm" onclick="ingestTestMessage()">Ingest &amp; Run Email Agent</button>
+            </div>
+          </div>
+
+          <div id="messages-list"></div>
+          <div id="thread-history-box" style="margin-top:1rem;"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Interviews &amp; Calendar Availability</h3>
+            <button class="btn btn-sm btn-primary" onclick="checkAvailability()">Check Open Slots</button>
+          </div>
+          <div id="availability-slots-box" style="margin-bottom:1rem;"></div>
+          <div id="interviews-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- FOLLOW-UPS TAB -->
+    <section id="tab-followups" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h3>Follow-up Reminders</h3>
+          <button class="btn btn-primary btn-sm" onclick="scanFollowups()">Scan Stale Applications</button>
+        </div>
+        <p class="muted">Tracks submitted applications with no recent response and prepares polite follow-up drafts for your approval.</p>
+      </div>
+      <div id="followups-list"></div>
+    </section>
+
+    <!-- PROFILE & RULES TAB -->
+    <section id="tab-profile" class="tab-panel">
+      <div class="grid-2">
+        <div class="card">
+          <div class="card-header">
+            <h3>Centralized Profile Knowledge Base</h3>
+            <button class="btn btn-sm" onclick="resetProfile()">Reset Default</button>
+          </div>
+          <div class="form-row">
+            <div><label>Full Name</label><input type="text" id="pf-name" /></div>
+            <div><label>Headline</label><input type="text" id="pf-headline" /></div>
+          </div>
+          <div class="form-row">
+            <div><label>Email</label><input type="email" id="pf-email" /></div>
+            <div><label>Phone</label><input type="text" id="pf-phone" /></div>
+            <div><label>Location</label><input type="text" id="pf-location" /></div>
+          </div>
+          <div class="form-row">
+            <div><label>GitHub Username</label><input type="text" id="pf-github" /></div>
+            <div><label>Portfolio Website URL</label><input type="url" id="pf-portfolio" /></div>
+          </div>
+          <div style="margin-bottom:0.85rem;"><label>Professional Summary</label><textarea id="pf-summary"></textarea></div>
+          <div style="margin-bottom:0.85rem;"><label>Verified Technical Skills (comma-separated)</label><textarea id="pf-skills" style="min-height:75px;"></textarea></div>
+          <div style="margin-bottom:0.85rem;"><label>Projects (JSON array)</label><textarea id="pf-projects" style="min-height:130px; font-family:monospace;"></textarea></div>
+          <div style="margin-bottom:0.85rem;"><label>Education, Certifications &amp; Experience (JSON)</label><textarea id="pf-meta-json" style="min-height:120px; font-family:monospace;"></textarea></div>
+          <div class="action-bar">
+            <button class="btn btn-primary" onclick="saveProfile()">Save Knowledge Base</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <h3>Automation Rules &amp; Safety Governance</h3>
+            <span class="pill ok">Human Approval Enforced</span>
+          </div>
+          <div id="rules-list"></div>
+          <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border);">
+            <h4>APScheduler Background Status</h4>
+            <div id="scheduler-status-box" class="muted" style="margin-top:0.4rem;"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

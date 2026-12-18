@@ -1,0 +1,172 @@
+{
+  "full_name": "Kinza Noor",
+  "headline": "Junior Full-Stack & Python Developer",
+  "email": "kinzaw133@gmail.com",
+  "phone": "+92 3482897820",
+  "location": "Karachi, Pakistan (Open to Remote)",
+  "github_username": "kinzaw133-cmyk",
+  "portfolio_url": "https://kinzanoor-portfoli.vercel.app/",
+  "summary": "Computer Science student (BSCS, 4th Semester) and Full-Stack & Python Developer experienced in building modern web applications with Next.js, React, TypeScript, Tailwind CSS, Supabase, PostgreSQL, Python, Django, and Django REST Framework (DRF), alongside AI-powered voice and chatbot integrations. Experienced in academic team leadership and end-to-end project delivery.",
+  "skills": [
+    "JavaScript",
+    "TypeScript",
+    "HTML5",
+    "CSS3",
+    "React.js",
+    "Next.js",
+    "Astro",
+    "Tailwind CSS",
+    "Node.js",
+    "Supabase",
+    "PostgreSQL",
+    "MongoDB",
+    "SQLite",
+    "Python",
+    "Django",
+    "Django REST Framework (DRF)",
+    "REST APIs",
+    "Framer Motion",
+    "React Hook Form",
+    "Zod",
+    "SweetAlert2",
+    "Recharts",
+    "Leaflet",
+    "Panda3D",
+    "SpeechRecognition",
+    "Web Speech API",
+    "Scikit-learn",
+    "NumPy",
+    "Pandas",
+    "python-dotenv",
+    "OpenAI API",
+    "AI API Integration",
+    "Git",
+    "GitHub",
+    "VS Code",
+    "Vercel"
+  ],
+  "experience": [
+    {
+      "title": "Academic Team Leader & Frontend Developer — Nimza",
+      "organization": "Academic Team Project (Team of 2)",
+      "period": "2025 - 2026",
+      "type": "Academic Leadership",
+      "highlights": [
+        "Led a two-person academic engineering team as team leader and frontend developer while coordinating backend integration with my teammate.",
+        "Built the Nimza restaurant web application using Next.js, TypeScript, Tailwind CSS, and Supabase.",
+        "Managed task coordination, UI architecture, and live deployment on Vercel (nimza-r.vercel.app)."
+      ]
+    }
+  ],
+  "education": [
+    {
+      "degree": "Bachelor of Science in Computer Science (BSCS)",
+      "institution": "Allama Iqbal Open University",
+      "graduation_year": "Expected 2028 (4th Semester)",
+      "focus": "Software Engineering, Web Development, Databases, and Python Programming"
+    },
+    {
+      "degree": "Diploma in Information Technology (DIT)",
+      "institution": "ITC",
+      "graduation_year": "Completed",
+      "focus": "Information Technology Fundamentals"
+    }
+  ],
+  "certifications": [
+    {
+      "name": "Web Development",
+      "issuer": "IBM SkillsBuild",
+      "date": "November 2026"
+    },
+    {
+      "name": "Cyber Job Simulation",
+      "issuer": "Deloitte, Forage",
+      "date": "August 2026"
+    }
+  ],
+  "projects": [
+    {
+      "name": "Nimza",
+      "role": "Team Leader & Frontend Developer (Team of 2)",
+      "tech_stack": ["Next.js", "TypeScript", "Tailwind CSS", "Supabase"],
+      "description": "Restaurant web application built with Next.js, TypeScript, and Tailwind CSS, integrating Supabase for backend and database functionality while leading a 2-person team.",
+      "url": "https://github.com/kinzaw133-cmyk",
+      "live_url": "https://nimza-r.vercel.app"
+    },
+    {
+      "name": "EduVista",
+      "role": "Full-Stack Developer",
+      "tech_stack": ["Next.js 15", "React 19", "TypeScript", "Supabase", "PostgreSQL", "Tailwind CSS", "SweetAlert2"],
+      "description": "Education-focused web platform featuring Supabase authentication, PostgreSQL Row Level Security, Realtime updates, and interactive UI components.",
+      "url": "https://github.com/kinzaw133-cmyk",
+      "live_url": "https://eduvista-ao2j.vercel.app"
+    },
+    {
+      "name": "Stayscape",
+      "role": "Full-Stack Developer",
+      "tech_stack": ["Next.js", "TypeScript", "Tailwind CSS", "Leaflet", "OpenStreetMap", "Framer Motion", "Supabase"],
+      "description": "Hotel and resort discovery platform using Next.js App Router, interactive maps with Leaflet/OpenStreetMap, Framer Motion animations, Supabase data layer, and an AI concierge chatbot.",
+      "url": "https://github.com/kinzaw133-cmyk",
+      "live_url": ""
+    },
+    {
+      "name": "OfficeVoice",
+      "role": "Python / Django & AI Developer",
+      "tech_stack": ["Python", "Django", "Django REST Framework (DRF)", "SQLite", "JavaScript", "Web Speech API", "AI API"],
+      "description": "Voice-only office automation assistant where spoken commands are understood by an AI model, persisted in Django/SQLite, and answered aloud via Web Speech API.",
+      "url": "https://github.com/kinzaw133-cmyk/officevoice",
+      "live_url": ""
+    },
+    {
+      "name": "Voxa AI",
+      "role": "Python / Django & AI Developer",
+      "tech_stack": ["Python", "Django", "JavaScript", "HTML5", "CSS3", "OpenAI API"],
+      "description": "AI-powered voice chatbot supporting Urdu greetings, customizable voice selection, adjustable speech speed, voice I/O, and chat history management.",
+      "url": "https://github.com/kinzaw133-cmyk/voxa-ai1",
+      "live_url": ""
+    },
+    {
+      "name": "Zuno",
+      "role": "Python Developer",
+      "tech_stack": ["Python", "Panda3D"],
+      "description": "Colorful low-poly 3D adventure game built with Python and Panda3D featuring world exploration, quests, collectibles, characters, and unlockable abilities.",
+      "url": "https://github.com/kinzaw133-cmyk/zuno",
+      "live_url": ""
+    },
+    {
+      "name": "Personal Portfolio",
+      "role": "Creator & Developer",
+      "tech_stack": ["Next.js", "React", "TypeScript", "Tailwind CSS", "Vercel"],
+      "description": "Personal developer portfolio showcasing full-stack web and Python/AI projects, technical skills, education, and contact links.",
+      "url": "https://kinzanoor-portfoli.vercel.app/",
+      "live_url": "https://kinzanoor-portfoli.vercel.app/"
+    }
+  ],
+  "preferences": {
+    "target_roles": [
+      "Junior Full-Stack Developer",
+      "Frontend Developer (Next.js / React / TypeScript)",
+      "Python / Django Developer",
+      "Entry-Level Software Engineer",
+      "Junior AI Application Developer"
+    ],
+    "remote_only": true,
+    "preferred_locations": ["Remote", "Karachi, Pakistan", "Hybrid"],
+    "experience_levels": ["entry-level", "junior", "intern", "associate", "student"],
+    "min_compatibility_score": 60,
+    "work_authorization": "Available for Remote Global Roles & Pakistan",
+    "notice_period": "Immediate / Flexible with BSCS studies",
+    "interview_availability": {
+      "timezone": "Asia/Karachi",
+      "working_days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      "start_hour": 10,
+      "end_hour": 18,
+      "slot_duration_minutes": 45
+    }
+  },
+  "links": {
+    "github": "https://github.com/kinzaw133-cmyk",
+    "portfolio": "https://kinzanoor-portfoli.vercel.app/",
+    "linkedin": ""
+  }
+}

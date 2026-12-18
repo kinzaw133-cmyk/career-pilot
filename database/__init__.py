@@ -1,0 +1,51 @@
+"""Database package for CareerPilot AI."""
+
+from database.models import (
+    ActivityLog,
+    Application,
+    AutomationRule,
+    Base,
+    CVDocument,
+    EmailNotification,
+    FollowUp,
+    GitHubRepository,
+    Interview,
+    Job,
+    JobAnalysis,
+    Profile,
+    RecruiterMessage,
+    User,
+    UserOAuthToken,
+)
+from database.session import (
+    SessionLocal,
+    check_db_health,
+    get_db,
+    get_engine,
+    init_db,
+    set_postgres_rls_user,
+)
+
+__all__ = [
+    "Base",
+    "User",
+    "UserOAuthToken",
+    "Profile",
+    "CVDocument",
+    "GitHubRepository",
+    "Job",
+    "JobAnalysis",
+    "Application",
+    "RecruiterMessage",
+    "EmailNotification",
+    "Interview",
+    "FollowUp",
+    "AutomationRule",
+    "ActivityLog",
+    "get_engine",
+    "SessionLocal",
+    "get_db",
+    "init_db",
+    "check_db_health",
+    "set_postgres_rls_user",
+]
