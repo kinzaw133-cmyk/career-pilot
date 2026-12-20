@@ -98,11 +98,11 @@ export default function DashboardPage() {
   return (
     <div className="app-shell">
       <aside className="sidebar">
-        <div className="brand-row" style={{ padding: "4px 6px 14px", borderBottom: "1px solid rgba(255,255,255,0.1)" }}>
+        <div className="brand-row" style={{ padding: "4px 6px 14px", borderBottom: "1px solid var(--border)" }}>
           <div className="brand-badge">CP</div>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>CareerPilot AI</div>
-            <div style={{ fontSize: 11.5, color: "#94a3b8" }}>{user.email}</div>
+            <div style={{ fontWeight: 700, fontSize: 16, color: "var(--text)" }}>CareerPilot AI</div>
+            <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{user.email}</div>
           </div>
         </div>
 
@@ -130,7 +130,7 @@ export default function DashboardPage() {
           {stats && <span className="pill pill-green">{stats.upcoming_interviews_count}</span>}
         </button>
 
-        <div style={{ marginTop: "auto", paddingTop: 16, borderTop: "1px solid rgba(255,255,255,0.1)", display: "flex", flexDirection: "column", gap: 8 }}>
+        <div style={{ marginTop: "auto", paddingTop: 16, borderTop: "1px solid var(--border)", display: "flex", flexDirection: "column", gap: 6 }}>
           <Link href="/onboarding" className="nav-btn">
             Profile Wizard
           </Link>
@@ -139,7 +139,7 @@ export default function DashboardPage() {
           </Link>
           <button
             className="nav-btn"
-            style={{ color: "#fca5a5" }}
+            style={{ color: "var(--danger)" }}
             onClick={() => {
               logout();
               router.push("/login");

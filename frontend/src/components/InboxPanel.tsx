@@ -199,7 +199,7 @@ export function InboxPanel({
                 </div>
               </div>
 
-              <p style={{ whiteSpace: "pre-wrap", background: "#f8fafc", padding: 12, borderRadius: 8, fontSize: 13.5 }}>
+              <p style={{ whiteSpace: "pre-wrap", background: "var(--surface-alt)", padding: 12, borderRadius: 10, fontSize: 13.5 }}>
                 {msg.body}
               </p>
 

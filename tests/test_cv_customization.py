@@ -234,3 +234,205 @@ def test_approve_application_revalidates_grounding_on_edits(offline_client: Test
     gf = appr.json()["grounded_facts_used"]
     assert gf["grounded"] is False
     assert any("Kubernetes" in w for w in gf["warnings"])
+
+
+def test_category_profiles_rank_django_above_panda3d_and_support_override(offline_client: TestClient):
+    # Pure Django Developer job -> OfficeVoice & Voxa AI must rank above Zuno (Panda3D)
+    dj_job = offline_client.post(
+        "/api/jobs",
+        json={
+            "title": "Junior Django Developer",
+            "company": "BackendWorks",
+            "remote_type": "remote",
+            "experience_level": "junior",
+            "description": "Build REST APIs with Django, DRF, Python, and PostgreSQL.",
+            "skills_required": ["Django", "DRF", "Python", "PostgreSQL", "Docker"],
+        },
+    ).json()["job"]
+
+    dj_prev = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": dj_job["id"]},
+    )
+    assert dj_prev.status_code == 200
+    djd = dj_prev.json()
+    assert djd["job_category"] == "Django Developer"
+    assert "Django Developer" in djd["available_categories"]
+    names = [p["name"] for p in djd["prioritized_projects"]]
+    assert names.index("OfficeVoice") < names.index("Zuno")
+    assert names.index("Voxa AI") < names.index("Zuno")
+    # Genuine Full-Stack projects still preserved; missing Docker never matched
+    assert "Nimza" in djd["customized_cv_markdown"]
+    assert "Docker" in djd["missing_skills"]
+    assert "DRF" in djd["matching_skills"]  # Alias matched Kinza's Django REST Framework (DRF)
+    # Python CV chosen cleanly when no dedicated Django CV exists
+    assert "Python" in (djd["selected_cv_title"] or "")
+
+    # Neutral job with explicit role_category override -> Python Developer vs Full-Stack Developer
+    neutral = offline_client.post(
+        "/api/jobs",
+        json={
+            "title": "Junior Software Engineer",
+            "company": "FlexCo",
+            "description": "Build modern web and backend software.",
+            "skills_required": ["Git"],
+        },
+    ).json()["job"]
+
+    fs_ovr = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": neutral["id"], "role_category": "Full-Stack Developer"},
+    ).json()
+    dj_ovr = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": neutral["id"], "role_category": "Django Developer"},
+    ).json()
+    assert fs_ovr["job_category"] == "Full-Stack Developer"
+    assert dj_ovr["job_category"] == "Django Developer"
+    assert fs_ovr["prioritized_projects"][0]["name"] in ("EduVista", "Stayscape", "Nimza")
+    assert dj_ovr["prioritized_projects"][0]["name"] in ("OfficeVoice", "Voxa AI")
+
+
+def test_single_compact_llm_call_grounding_and_single_step_save(offline_client: TestClient, monkeypatch):
+    calls = []
+
+    def fake_chat_json(self, system_prompt, user_prompt, fallback_fn):
+        calls.append({"sys": system_prompt, "user": user_prompt})
+        return {
+            "tailored_summary": "Proficient with Kubernetes and Docker cloud clusters.",
+            "cover_letter": "I have 5 years of work experience leading teams.",
+            "application_answers": {
+                "Why are you interested in this role?": "I am skilled in AWS and Kubernetes.",
+            },
+            "_model_used": "ollama:qwen2.5:1.5b",
+        }
+
+    monkeypatch.setattr(OllamaClient, "is_configured", property(lambda self: True))
+    monkeypatch.setattr(OllamaClient, "chat_json", fake_chat_json)
+
+    # Add project highlights to verify they appear in customized CV markdown
+    offline_client.put(
+        "/api/profile",
+        json={
+            "projects": [
+                {
+                    "name": "EduVista",
+                    "role": "Full-Stack Developer",
+                    "tech_stack": ["Next.js 15", "React 19", "TypeScript", "Supabase", "PostgreSQL"],
+                    "description": "Education platform with Supabase Auth and RLS.",
+                    "highlights": ["Implemented PostgreSQL Row Level Security policies."],
+                },
+                {
+                    "name": "OfficeVoice",
+                    "role": "Django Developer",
+                    "tech_stack": ["Python", "Django", "DRF", "SQLite"],
+                    "description": "Voice office automation app.",
+                    "highlights": ["Built DRF endpoints persisted in SQLite."],
+                },
+            ],
+            "experience": [],
+        },
+    )
+
+    job = offline_client.post(
+        "/api/jobs",
+        json={
+            "title": "Junior Full-Stack Developer",
+            "company": "OneCallLabs",
+            "description": "Work with Next.js, React, TypeScript, Supabase, PostgreSQL, and Kubernetes.",
+            "skills_required": ["Next.js", "React", "TypeScript", "Supabase", "PostgreSQL", "Kubernetes"],
+        },
+    ).json()["job"]
+
+    # Preview makes AT MOST 1 compact Ollama call (not 3!)
+    prev_res = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": job["id"]},
+    )
+    assert prev_res.status_code == 200
+    assert len(calls) == 1
+    assert len(calls[0]["user"]) < 2400
+
+    pdata = prev_res.json()
+    assert pdata["model_used"] == "ollama:qwen2.5:1.5b"
+    assert pdata["grounding"]["grounded"] is True
+    # Hallucinated summary, cover letter, and answer were all reverted cleanly
+    assert "Kubernetes" not in pdata["customized_cv_markdown"].split("## Projects")[0]
+    assert "years of work experience" not in pdata["cover_letter"].lower()
+    assert "AWS" not in " ".join(pdata["application_answers"].values())
+    # Project highlights preserved in scaffold
+    assert "Implemented PostgreSQL Row Level Security policies." in pdata["customized_cv_markdown"]
+    assert "Built DRF endpoints persisted in SQLite." in pdata["customized_cv_markdown"]
+
+    # Saving the already-previewed draft via /prepare makes 0 additional LLM calls!
+    calls.clear()
+    save_res = offline_client.post(
+        "/api/applications/prepare",
+        json={
+            "job_id": job["id"],
+            "preferred_cv_id": pdata["selected_cv_id"],
+            "role_category": pdata["job_category"],
+            "customized_cv_markdown": pdata["customized_cv_markdown"] + "\n- User reviewed line.\n",
+            "cover_letter": pdata["cover_letter"],
+            "application_answers": pdata["application_answers"],
+        },
+    )
+    assert save_res.status_code == 201
+    assert len(calls) == 0
+
+    # Without regenerate=True, preview returns saved draft; with regenerate=True, refreshes from profile
+    saved_prev = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": job["id"]},
+    ).json()
+    assert "User reviewed line." in saved_prev["customized_cv_markdown"]
+    assert saved_prev["model_used"] == "saved_draft"
+
+    calls.clear()
+    regen_prev = offline_client.post(
+        "/api/applications/preview",
+        json={"job_id": job["id"], "regenerate": True},
+    ).json()
+    assert "User reviewed line." not in regen_prev["customized_cv_markdown"]
+    assert len(calls) == 1
+
+
+def test_analyzer_keeps_deterministic_score_and_filters_fabrication_tips(offline_client: TestClient, monkeypatch):
+    def fake_analyzer_llm(self, system_prompt, user_prompt, fallback_fn):
+        return {
+            "compatibility_score": 99,
+            "recommendation": "strong_match",
+            "strengths": ["Strong Python and Django fundamentals."],
+            "gaps": ["Docker is not confirmed yet."],
+            "improvement_suggestions": [
+                "Add Docker to your Technical Skills section.",
+                "Place OfficeVoice at the top of your Projects section.",
+            ],
+            "reasoning": "Good Django fit grounded in verified projects.",
+            "_model_used": "ollama:qwen2.5:1.5b",
+        }
+
+    monkeypatch.setattr(OllamaClient, "is_configured", property(lambda self: True))
+    monkeypatch.setattr(OllamaClient, "chat_json", fake_analyzer_llm)
+
+    job = offline_client.post(
+        "/api/jobs",
+        json={
+            "title": "Junior Django Backend Developer",
+            "company": "SafeScoreCo",
+            "remote_type": "remote",
+            "experience_level": "junior",
+            "description": "Django, Python, PostgreSQL, Docker, Kubernetes, Rust.",
+            "skills_required": ["Django", "Python", "PostgreSQL", "Docker", "Kubernetes", "Rust"],
+        },
+    ).json()["job"]
+
+    an = offline_client.post(f"/api/jobs/{job['id']}/analyze").json()
+    # Deterministic score NOT overridden by hallucinated LLM 99
+    assert an["compatibility_score"] < 90
+    assert an["job_requirements"]["job_category"] == "Django Developer"
+    assert an["score_breakdown"]["job_category"] == "Django Developer"
+    # Fabrication advice filtered out; honest suggestion retained
+    joined_tips = " ".join(an["improvement_suggestions"])
+    assert "Add Docker" not in joined_tips
+    assert "OfficeVoice" in joined_tips

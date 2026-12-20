@@ -472,7 +472,7 @@ export function JobsPanel({
                     </div>
                   )}
                   {suggestions.length > 0 && (
-                    <div style={{ marginTop: 8, background: "#f8fafc", padding: "8px 12px", borderRadius: 8, fontSize: 13 }}>
+                    <div style={{ marginTop: 8, background: "var(--surface-alt)", padding: "8px 12px", borderRadius: 10, fontSize: 13 }}>
                       <strong>CV Improvement Suggestions (Truthful Only):</strong>
                       <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
                         {suggestions.map((tip, idx) => (

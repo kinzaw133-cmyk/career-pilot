@@ -48,7 +48,7 @@ const sectionBoxStyle: React.CSSProperties = {
   borderRadius: 8,
   padding: 12,
   marginBottom: 12,
-  background: "#f8fafc",
+  background: "var(--surface-alt)",
 };
 
 const itemCardStyle: React.CSSProperties = {
@@ -56,7 +56,7 @@ const itemCardStyle: React.CSSProperties = {
   borderRadius: 8,
   padding: 10,
   marginTop: 8,
-  background: "#ffffff",
+  background: "var(--surface)",
 };
 
 export function RoleCategoryDatalist({ id = "role-category-presets" }: { id?: string }) {

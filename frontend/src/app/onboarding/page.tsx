@@ -237,7 +237,7 @@ export default function OnboardingPage() {
         {error && <div className="alert alert-error">{error}</div>}
         {message && <div className="alert alert-success">{message}</div>}
 
-        <div className="card" style={{ background: "#f8fafc", marginBottom: 16 }}>
+        <div className="card" style={{ background: "var(--surface-alt)", marginBottom: 16 }}>
           <div className="card-header">
             <strong>Step 1 (Optional): Upload Your CV to Auto-Fill for Review</strong>
             {uploadedCvId && <span className="pill pill-green">CV #{uploadedCvId} Saved</span>}
