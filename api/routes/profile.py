@@ -1,6 +1,6 @@
 """Per-user candidate profile CRUD endpoints."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
@@ -42,6 +42,11 @@ def edit_profile(
 def reset_profile(
     current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> ProfileResponse:
-    """Reset the authenticated user's profile back to the sample_profile.json baseline."""
-    profile = reset_profile_to_default(db, user_id=current_user.id)
+    """Reset the authenticated demo user's profile back to the sample_profile.json baseline."""
+    try:
+        profile = reset_profile_to_default(db, user_id=current_user.id)
+    except PermissionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
     return ProfileResponse.model_validate(profile)

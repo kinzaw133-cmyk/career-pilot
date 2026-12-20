@@ -151,6 +151,14 @@ def update_profile(
 
 
 def reset_profile_to_default(db: Session, user_id: Optional[int] = None) -> Profile:
-    """Reset the user's profile back to the sample_profile.json baseline."""
+    """Reset the seeded demo user's profile back to sample_profile.json without leaking demo PII to other users."""
     data = _load_default_profile_data()
-    return update_profile(db, data, user_id=user_id)
+    default_email = (data.get("email") or "").strip().lower()
+    profile = get_active_profile(db, user_id=user_id)
+    user = db.query(User).filter(User.id == profile.user_id).first()
+    user_email = (user.email if user else profile.email or "").strip().lower()
+    if default_email and user_email != default_email:
+        raise PermissionError(
+            "Resetting to the sample demo profile is restricted to the demo account."
+        )
+    return update_profile(db, data, user_id=profile.user_id)

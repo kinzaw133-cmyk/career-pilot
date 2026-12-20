@@ -238,3 +238,57 @@ def test_one_time_cv_extraction_review_and_reusable_profile_isolation(client: Te
     assert "FastAPI" in prof["skills"]
     assert prof["experience"] == []
     assert any(p["name"] == "SmartBudget" for p in prof["projects"])
+
+
+def test_cv_upload_size_limit_and_download_path_containment(client: TestClient, monkeypatch):
+    from database.models import CVDocument
+    from database.session import SessionLocal
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "cv_max_upload_bytes", 120)
+
+    oversized = b"A" * 200
+    up_big = client.post(
+        "/api/cv/upload",
+        files={"file": ("huge.txt", oversized, "text/plain")},
+        data={"role_focus": "Python Developer"},
+    )
+    assert up_big.status_code == 413
+
+    # Upload a small valid CV, then verify oversized replace also returns 413
+    small_up = client.post(
+        "/api/cv/upload",
+        files={"file": ("small.txt", b"Python developer CV", "text/plain")},
+        data={"role_focus": "Python Developer"},
+    )
+    assert small_up.status_code == 201
+    cv_id = small_up.json()["id"]
+
+    rep_big = client.post(
+        f"/api/cv/{cv_id}/replace",
+        files={"file": ("huge_v2.txt", oversized, "text/plain")},
+    )
+    assert rep_big.status_code == 413
+
+    # Tampered stored_path outside user directory must be blocked with 403
+    with SessionLocal() as db:
+        doc = db.query(CVDocument).filter(CVDocument.id == cv_id).first()
+        doc.stored_path = str(Path(settings.cv_storage_dir).parent / "outside_secret.txt")
+        db.commit()
+
+    dl_bad = client.get(f"/api/cv/{cv_id}/download")
+    assert dl_bad.status_code == 403
+
+    # Non-demo user cannot call /api/profile/reset to pull demo user's sample_profile.json
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": "nondemo@example.com",
+            "password": "NonDemoPassword123!",
+            "full_name": "Non Demo",
+        },
+    )
+    assert reg.status_code == 201
+    non_demo_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    reset_res = client.post("/api/profile/reset", headers=non_demo_headers)
+    assert reset_res.status_code == 403

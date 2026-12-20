@@ -36,6 +36,8 @@ def test_health_and_profile_endpoints(client: TestClient):
     assert body["database"]["status"] == "healthy"
     assert body["integrations"]["llm_provider"] == "ollama"
     assert body["integrations"]["ollama_model"] == "qwen2.5"
+    assert body["integrations"]["ollama_local_only"] is True
+    assert "ollama_resolved_model" in body["integrations"]
     assert body["integrations"]["ollama_fallback_model"] == "llama3.2"
     assert body["safety"]["require_application_approval"] is True
 

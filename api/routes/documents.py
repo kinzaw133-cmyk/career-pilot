@@ -18,6 +18,7 @@ from api.schemas import (
     PortfolioIntelligenceResponse,
     ProfileResponse,
 )
+from config.settings import get_settings
 from database.models import User
 from database.session import get_db
 from services.cv_portfolio_service import (
@@ -67,6 +68,21 @@ def get_cv(
     return CVDocumentDetailResponse.model_validate(doc)
 
 
+async def _read_cv_upload_bounded(file: UploadFile) -> bytes:
+    """Read uploaded CV bytes with a hard size limit to protect RAM on constrained laptops."""
+    max_bytes = get_settings().cv_max_upload_bytes
+    raw_bytes = await file.read(max_bytes + 1)
+    if len(raw_bytes) > max_bytes:
+        max_mb = max_bytes / (1024 * 1024)
+        raise HTTPException(
+            status_code=413,
+            detail=f"Uploaded CV exceeds the maximum allowed size of {max_mb:.0f} MB.",
+        )
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded CV file is empty.")
+    return raw_bytes
+
+
 @router.post("/api/cv/upload", response_model=CVDocumentDetailResponse, status_code=201)
 async def upload_cv(
     file: UploadFile = File(...),
@@ -87,9 +103,7 @@ async def upload_cv(
             detail=f"Unsupported file format '.{ext}'. Upload a PDF, DOCX, or TXT CV.",
         )
 
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded CV file is empty.")
+    raw_bytes = await _read_cv_upload_bounded(file)
 
     doc = upload_and_parse_cv(
         db=db,
@@ -126,9 +140,7 @@ async def replace_cv(
     if ext not in ("pdf", "docx", "txt"):
         raise HTTPException(status_code=400, detail="Upload a PDF, DOCX, or TXT file.")
 
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded CV file is empty.")
+    raw_bytes = await _read_cv_upload_bounded(file)
 
     new_doc = upload_and_parse_cv(
         db=db,
@@ -219,7 +231,12 @@ def download_cv(
     doc = get_cv_detail(db, cv_id, user_id=current_user.id)
     if doc is None:
         raise HTTPException(status_code=404, detail=f"CV #{cv_id} not found.")
-    file_path = Path(doc.stored_path)
+    user_root = (Path(get_settings().cv_storage_dir) / f"user_{current_user.id}").resolve()
+    file_path = Path(doc.stored_path).resolve()
+    if not file_path.is_relative_to(user_root):
+        raise HTTPException(
+            status_code=403, detail="Access denied: CV path outside user storage."
+        )
     if not file_path.exists():
         raise HTTPException(
             status_code=404, detail="Preserved CV file not found on disk."

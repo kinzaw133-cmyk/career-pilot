@@ -202,3 +202,35 @@ def test_project_only_user_never_claims_work_experience_and_generates_ats_pdf(of
     assert "PROJECTS (PRIORITIZED FOR JUNIOR FASTAPI ENGINEER)" in extracted
     assert "TrackFlow" in extracted
     assert "Confirmed clean profile review note." in extracted
+
+
+def test_approve_application_revalidates_grounding_on_edits(offline_client: TestClient):
+    job = offline_client.post(
+        "/api/jobs",
+        json={
+            "title": "Junior Python Developer",
+            "company": "GroundCheck Inc",
+            "description": "Python, Django, Kubernetes.",
+            "skills_required": ["Python", "Django", "Kubernetes"],
+        },
+    ).json()["job"]
+
+    prep = offline_client.post(
+        "/api/applications/prepare",
+        json={"job_id": job["id"]},
+    )
+    assert prep.status_code == 201
+    app_id = prep.json()["id"]
+    assert prep.json()["grounded_facts_used"]["grounded"] is True
+
+    # User manually edits draft to add an unverified skill; approval refreshes grounding metadata
+    appr = offline_client.post(
+        f"/api/applications/{app_id}/approve",
+        json={
+            "customized_cv_markdown": "# Kinza Noor\n## Technical Skills\n- Python, Django, Kubernetes\n",
+        },
+    )
+    assert appr.status_code == 200
+    gf = appr.json()["grounded_facts_used"]
+    assert gf["grounded"] is False
+    assert any("Kubernetes" in w for w in gf["warnings"])

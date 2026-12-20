@@ -47,10 +47,12 @@ class Settings(BaseSettings):
 
     # Local & Cloud AI (Ollama via HTTPX)
     ollama_enabled: bool = True
+    ollama_local_only: bool = True
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "qwen2.5"
     ollama_fallback_model: str = "llama3.2"
     ollama_temperature: float = 0.3
+    ollama_num_predict: int = 512
     ollama_timeout_seconds: float = 60.0
     ollama_cloud_enabled: bool = False
     ollama_cloud_url: str = "https://ollama.com/api"
@@ -60,6 +62,7 @@ class Settings(BaseSettings):
 
     # CV Management & Portfolio Intelligence
     cv_storage_dir: str = str(BASE_DIR / "uploads" / "cvs")
+    cv_max_upload_bytes: int = 10 * 1024 * 1024
     github_username: str = "kinzaw133-cmyk"
     github_token: str = ""
     portfolio_url: str = "https://kinzanoor-portfoli.vercel.app/"
@@ -129,6 +132,8 @@ class Settings(BaseSettings):
 
     @property
     def ollama_cloud_configured(self) -> bool:
+        if self.ollama_local_only:
+            return False
         return bool(
             self.ollama_cloud_enabled
             and self.ollama_cloud_url.strip()

@@ -132,8 +132,11 @@ def test_ollama_httpx_qwen_primary_and_llama_fallback(monkeypatch):
     assert out["compatibility_score"] == 91
     assert out["_model_used"] == "ollama:qwen2.5"
 
-    # Now test primary model 404 -> falls back automatically to Llama
+    # Now test primary model 404 -> falls back automatically to Llama when no qwen2.5:* tag exists
     calls.clear()
+
+    def fake_get_only_llama(self, url, **kwargs):
+        return FakeResponse(200, {"models": [{"name": "llama3.2"}]})
 
     def fake_post_llama_fallback(self, url, json=None, **kwargs):
         calls.append(json["model"])
@@ -141,6 +144,7 @@ def test_ollama_httpx_qwen_primary_and_llama_fallback(monkeypatch):
             return FakeResponse(404, {}, text="model 'qwen2.5' not found")
         return FakeResponse(200, {"message": {"content": '{"summary": "Analyzed by Llama"}'}})
 
+    monkeypatch.setattr(httpx.Client, "get", fake_get_only_llama)
     monkeypatch.setattr(httpx.Client, "post", fake_post_llama_fallback)
     out2 = client.chat_json("sys", "user", lambda: {"summary": "fallback"})
     assert calls == ["qwen2.5", "llama3.2"]
@@ -279,3 +283,75 @@ def test_robots_url_validation_rejects_invalid_scheme():
 
     assert is_url_permitted_by_robots("javascript:alert(1)", "CareerPilotAI/1.0") is False
     assert is_url_permitted_by_robots("file:///etc/passwd", "CareerPilotAI/1.0") is False
+
+
+def test_ollama_strict_local_only_and_prefix_tag_resolution(monkeypatch):
+    import httpx
+    from config.settings import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ollama_local_only", True)
+    monkeypatch.setattr(settings, "ollama_cloud_enabled", True)
+    monkeypatch.setattr(settings, "ollama_prefer_cloud", True)
+    monkeypatch.setattr(settings, "ollama_api_key", "dummy-key")
+
+    # Strict local-only mode ignores cloud env vars unless caller opts in explicitly
+    local_client = OllamaClient(
+        model="qwen2.5", fallback_model="llama3.2", enabled=True, num_predict=384
+    )
+    assert local_client.local_only is True
+    assert local_client.cloud_enabled is False
+    assert local_client.cloud_configured is False
+    assert local_client.prefer_cloud is False
+
+    calls = []
+    captured_options = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict, text: str = ""):
+            self.status_code = status_code
+            self._payload = payload
+            self.text = text
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                req = httpx.Request("POST", "http://localhost:11434/api/chat")
+                resp = httpx.Response(self.status_code, text=self.text, request=req)
+                raise httpx.HTTPStatusError("HTTP error", request=req, response=resp)
+
+        def json(self):
+            return self._payload
+
+    def fake_get_tags(self, url, **kwargs):
+        return FakeResp(200, {"models": [{"name": "qwen2.5:1.5b"}]})
+
+    def fake_post_chat(self, url, json=None, **kwargs):
+        calls.append(json["model"])
+        captured_options.append(json.get("options", {}))
+        if json["model"] == "qwen2.5":
+            return FakeResp(404, {}, text="model 'qwen2.5' not found")
+        assert json["model"] == "qwen2.5:1.5b"
+        return FakeResp(200, {"message": {"content": '{"ok": true}'}})
+
+    monkeypatch.setattr(httpx.Client, "get", fake_get_tags)
+    monkeypatch.setattr(httpx.Client, "post", fake_post_chat)
+    OllamaClient.clear_connection_cache()
+
+    status = local_client.check_connection()
+    assert status["available"] is True
+    assert status["primary_model_ready"] is True
+    assert status["resolved_model"] == "qwen2.5:1.5b"
+    assert status["cloud_configured"] is False
+
+    # Resolves qwen2.5 -> qwen2.5:1.5b BEFORE trying llama3.2, and passes num_predict
+    out1 = local_client.chat_json("sys", "usr", lambda: {"ok": False})
+    assert out1["_model_used"] == "ollama:qwen2.5:1.5b"
+    assert calls == ["qwen2.5", "qwen2.5:1.5b"]
+    assert captured_options[-1]["num_predict"] == 384
+    assert captured_options[-1]["num_ctx"] == 2048
+
+    # Second call uses cached resolved tag directly without a wasted 404
+    calls.clear()
+    out2 = local_client.chat_json("sys", "usr", lambda: {"ok": False})
+    assert out2["_model_used"] == "ollama:qwen2.5:1.5b"
+    assert calls == ["qwen2.5:1.5b"]

@@ -236,3 +236,50 @@ def test_grounding_safety_check_flags_exaggerated_years(db_session: Session):
     )
     assert bad_check["grounded"] is False
     assert len(bad_check["warnings"]) >= 1
+
+
+def test_grounding_checks_unverified_tech_word_boundaries_and_aliases(db_session: Session):
+    from database.models import Profile
+    from services.auth_service import register_user
+
+    # Kinza profile has GitHub & SQLite + Next.js + Django REST Framework (DRF), no Docker/AWS/Kubernetes
+    profile = get_active_profile(db_session)
+    alias_ok = verify_grounded_content(
+        "Proficient with Next.js 15, React 19, and DRF. Built projects hosted on GitHub.",
+        profile,
+    )
+    assert alias_ok["grounded"] is True
+    assert "Git" not in alias_ok["verified_skills"]
+
+    unverified_tech = verify_grounded_content(
+        "Technical Skills: Python, AWS, Docker\nExperienced with Kubernetes.",
+        profile,
+        missing_skills=None,
+    )
+    assert unverified_tech["grounded"] is False
+    joined_warnings = " ".join(unverified_tech["warnings"])
+    assert "AWS" in joined_warnings
+    assert "Docker" in joined_warnings
+    assert "Kubernetes" in joined_warnings
+
+    # Project-only user cannot claim prior employment
+    u2 = register_user(db_session, "solo@example.com", "SoloPassword123!", "Solo Dev")
+    p2 = db_session.query(Profile).filter(Profile.user_id == u2.id).first()
+    p2.skills = ["Python", "SQLite"]
+    p2.experience = []
+    db_session.commit()
+
+    sqlite_only = verify_grounded_content("Built tools with SQLite.", p2)
+    assert sqlite_only["grounded"] is True
+
+    fake_emp = verify_grounded_content("I previously worked at Acme Corp.", p2)
+    assert fake_emp["grounded"] is False
+
+
+def test_reset_profile_blocked_for_non_demo_user(db_session: Session):
+    from services.auth_service import register_user
+    from services.profile_service import reset_profile_to_default
+
+    u2 = register_user(db_session, "other@example.com", "OtherPassword123!", "Other User")
+    with pytest.raises(PermissionError):
+        reset_profile_to_default(db_session, user_id=u2.id)

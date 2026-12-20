@@ -49,8 +49,10 @@ class OllamaClient:
         model: Optional[str] = None,
         fallback_model: Optional[str] = None,
         temperature: Optional[float] = None,
+        num_predict: Optional[int] = None,
         timeout: Optional[float] = None,
         enabled: Optional[bool] = None,
+        local_only: Optional[bool] = None,
         cloud_enabled: Optional[bool] = None,
         cloud_url: Optional[str] = None,
         cloud_model: Optional[str] = None,
@@ -59,6 +61,7 @@ class OllamaClient:
     ):
         settings = get_settings()
         self.enabled = settings.ollama_enabled if enabled is None else enabled
+        self.local_only = settings.ollama_local_only if local_only is None else local_only
         self.base_url = (
             base_url if base_url is not None else settings.ollama_base_url
         ).rstrip("/")
@@ -71,16 +74,22 @@ class OllamaClient:
         self.temperature = (
             settings.ollama_temperature if temperature is None else temperature
         )
+        self.num_predict = (
+            settings.ollama_num_predict if num_predict is None else num_predict
+        )
         self.timeout = (
             settings.ollama_timeout_seconds if timeout is None else timeout
         )
-        # If caller explicitly passed enabled=False without cloud_enabled=True, disable all inference
-        if enabled is False and cloud_enabled is None:
+        # Strict local-only mode ignores cloud env settings unless the caller
+        # explicitly passes cloud_enabled=True or sets local_only=False.
+        if cloud_enabled is not None:
+            self.cloud_enabled = cloud_enabled
+            if cloud_enabled and local_only is None:
+                self.local_only = False
+        elif enabled is False or self.local_only:
             self.cloud_enabled = False
         else:
-            self.cloud_enabled = (
-                settings.ollama_cloud_enabled if cloud_enabled is None else cloud_enabled
-            )
+            self.cloud_enabled = settings.ollama_cloud_enabled
         self.cloud_url = (
             cloud_url if cloud_url is not None else settings.ollama_cloud_url
         ).rstrip("/")
@@ -89,7 +98,9 @@ class OllamaClient:
         ).strip()
         self.api_key = (api_key if api_key is not None else settings.ollama_api_key).strip()
         self.prefer_cloud = (
-            settings.ollama_prefer_cloud if prefer_cloud is None else prefer_cloud
+            False
+            if (self.local_only and not self.cloud_enabled)
+            else (settings.ollama_prefer_cloud if prefer_cloud is None else prefer_cloud)
         )
         self.last_error: Optional[str] = None
 
@@ -132,8 +143,10 @@ class OllamaClient:
         result: Dict[str, Any] = {
             "available": False,
             "enabled": self.enabled,
+            "local_only": self.local_only,
             "base_url": self.base_url,
             "primary_model": self.model,
+            "resolved_model": None,
             "fallback_model": self.fallback_model,
             "installed_models": [],
             "primary_model_ready": False,
@@ -161,14 +174,15 @@ class OllamaClient:
             models = [m.get("name", "") for m in data.get("models", []) if m.get("name")]
             result["available"] = True
             result["installed_models"] = models
-            result["primary_model_ready"] = any(
-                m == self.model or m.startswith(f"{self.model}:") for m in models
+            primary_match = self._match_model_tag(models, self.model)
+            fallback_match = (
+                self._match_model_tag(models, self.fallback_model)
+                if self.fallback_model
+                else None
             )
-            if self.fallback_model:
-                result["fallback_model_ready"] = any(
-                    m == self.fallback_model or m.startswith(f"{self.fallback_model}:")
-                    for m in models
-                )
+            result["primary_model_ready"] = primary_match is not None
+            result["fallback_model_ready"] = fallback_match is not None
+            result["resolved_model"] = primary_match or fallback_match
             if not result["primary_model_ready"]:
                 result["error"] = (
                     f"Ollama is running, but primary model '{self.model}' is not pulled. "
@@ -204,7 +218,11 @@ class OllamaClient:
             "model": model_name,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": self.temperature, "num_ctx": 2048},
+            "options": {
+                "temperature": self.temperature,
+                "num_ctx": 2048,
+                "num_predict": self.num_predict,
+            },
         }
         if json_mode:
             payload["format"] = "json"
@@ -229,7 +247,11 @@ class OllamaClient:
             "model": model_name,
             "messages": messages,
             "stream": False,
-            "options": {"temperature": self.temperature, "num_ctx": 2048},
+            "options": {
+                "temperature": self.temperature,
+                "num_ctx": 2048,
+                "num_predict": self.num_predict,
+            },
         }
         if json_mode:
             payload["format"] = "json"
@@ -251,25 +273,48 @@ class OllamaClient:
             )
         return content
 
-    def _discover_installed_tag(self) -> Optional[str]:
+    @staticmethod
+    def _match_model_tag(installed: List[str], target: str) -> Optional[str]:
+        """Return exact match or sorted prefix match (e.g., qwen2.5 -> qwen2.5:1.5b)."""
+        clean = (target or "").strip()
+        if not clean or not installed:
+            return None
+        if clean in installed:
+            return clean
+        prefix_matches = sorted(m for m in installed if m.startswith(f"{clean}:"))
+        return prefix_matches[0] if prefix_matches else None
+
+    def _fetch_installed_models_quiet(self, timeout: float = 0.5) -> List[str]:
+        """Read /api/tags without modifying unreachable-host cache (used after a live 404)."""
+        try:
+            with httpx.Client(timeout=timeout) as client:
+                resp = client.get(f"{self.base_url}/api/tags")
+                resp.raise_for_status()
+                data = resp.json()
+            return [m.get("name", "") for m in data.get("models", []) if m.get("name")]
+        except Exception:
+            return []
+
+    def _discover_installed_tag(self, primary_only: bool = False) -> Optional[str]:
         """Find a matching installed Ollama model tag (e.g., qwen2.5:1.5b when qwen2.5 is configured)."""
-        status = self.check_connection(timeout=0.5)
-        installed = status.get("installed_models") or []
+        installed = self._fetch_installed_models_quiet(timeout=0.5)
         if not installed:
             return None
-        for m in installed:
-            if m == self.model or m.startswith(f"{self.model}:"):
-                return m
+        primary_match = self._match_model_tag(installed, self.model)
+        if primary_match:
+            return primary_match
+        if primary_only:
+            return None
         if self.fallback_model:
-            for m in installed:
-                if m == self.fallback_model or m.startswith(f"{self.fallback_model}:"):
-                    return m
+            fallback_match = self._match_model_tag(installed, self.fallback_model)
+            if fallback_match:
+                return fallback_match
         return installed[0]
 
     def _invoke_local(
         self, messages: List[Dict[str, str]], json_mode: bool = False
     ) -> Tuple[str, str]:
-        """Try local primary model (Qwen2.5), fallback (Llama), then auto-resolve installed tag."""
+        """Try local primary model (resolving prefix tags like qwen2.5:1.5b BEFORE fallback model)."""
         cached = _UNREACHABLE_CACHE.get(self.base_url)
         if cached and time.monotonic() < cached[0]:
             self.last_error = cached[1]
@@ -287,10 +332,17 @@ class OllamaClient:
 
         last_exc_msg = ""
         all_missing_404 = False
-        for idx, model_name in enumerate(models_to_try):
+        primary_discovery_checked = False
+        idx = 0
+        while idx < len(models_to_try):
+            model_name = models_to_try[idx]
             try:
                 content = self._post_chat(messages, model_name=model_name, json_mode=json_mode)
                 _UNREACHABLE_CACHE.pop(self.base_url, None)
+                if model_name != self.model and (
+                    self._match_model_tag([model_name], self.model) == model_name
+                ):
+                    _RESOLVED_MODEL_CACHE[cache_key] = model_name
                 self.last_error = None
                 return content, model_name
             except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
@@ -318,6 +370,19 @@ class OllamaClient:
                 is_model_missing = (
                     exc.response.status_code == 404 or "not found" in detail.lower()
                 )
+                if is_model_missing and model_name == self.model and not primary_discovery_checked:
+                    primary_discovery_checked = True
+                    prefix_tag = self._discover_installed_tag(primary_only=True)
+                    if prefix_tag and prefix_tag not in models_to_try:
+                        # Prefer installed matching tag (e.g., qwen2.5:1.5b) before trying fallback_model.
+                        models_to_try.insert(idx + 1, prefix_tag)
+                        logger.info(
+                            "Resolved local Ollama model '%s' -> '%s' before fallback.",
+                            self.model,
+                            prefix_tag,
+                        )
+                        idx += 1
+                        continue
                 if is_model_missing and idx + 1 < len(models_to_try):
                     logger.warning(
                         "Primary Ollama model '%s' unavailable (%s); trying fallback model '%s'.",
@@ -325,6 +390,7 @@ class OllamaClient:
                         detail,
                         models_to_try[idx + 1],
                     )
+                    idx += 1
                     continue
                 if is_model_missing:
                     all_missing_404 = True
@@ -338,9 +404,9 @@ class OllamaClient:
                 self.last_error = last_exc_msg
                 raise OllamaUnavailableError(last_exc_msg) from exc
 
-        # If exact tag wasn't matched (e.g. qwen2.5 vs installed qwen2.5:1.5b), auto-discover once
+        # If exact tag wasn't matched and fallback was missing too, auto-discover any installed tag once
         if all_missing_404:
-            discovered_tag = self._discover_installed_tag()
+            discovered_tag = self._discover_installed_tag(primary_only=False)
             if discovered_tag and discovered_tag not in models_to_try:
                 try:
                     content = self._post_chat(

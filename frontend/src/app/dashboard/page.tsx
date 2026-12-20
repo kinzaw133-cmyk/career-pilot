@@ -46,8 +46,11 @@ export default function DashboardPage() {
       setRepos(port.repositories || []);
       const integ = health.integrations || {};
       if (integ.ollama_reachable) {
-        setAiStatus(`Local Ollama (${String(integ.ollama_model || "qwen2.5")})`);
-      } else if (integ.ollama_cloud_configured) {
+        const activeModel = String(
+          integ.ollama_resolved_model || integ.ollama_model || "qwen2.5:1.5b"
+        );
+        setAiStatus(`Local Ollama (${activeModel})`);
+      } else if (!integ.ollama_local_only && integ.ollama_cloud_configured) {
         setAiStatus(`Ollama Cloud (${String(integ.ollama_cloud_model || "deepseek")})`);
       } else {
         setAiStatus("Heuristic Offline Mode");

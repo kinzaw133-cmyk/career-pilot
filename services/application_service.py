@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy.orm import Session, joinedload
 
 from config.settings import get_settings
-from database.models import Application, CVDocument, Job, Profile
+from database.models import Application, CVDocument, Job, JobAnalysis, Profile
 from services.audit_service import log_activity
 from services.safety_service import (
     DuplicateApplicationError,
@@ -211,6 +211,44 @@ def approve_application(
         app.manual_cv_override = True
     if notes is not None:
         app.notes = notes
+
+    profile = db.query(Profile).filter(Profile.id == app.profile_id).first()
+    if profile is not None:
+        analysis = (
+            db.query(JobAnalysis)
+            .filter(
+                JobAnalysis.user_id == app.user_id,
+                JobAnalysis.job_id == app.job_id,
+                JobAnalysis.profile_id == app.profile_id,
+            )
+            .first()
+        )
+        answers_blob = "\n".join(
+            str(v) for v in (app.application_answers or {}).values() if v
+        )
+        combined = "\n\n".join(
+            part
+            for part in (app.customized_cv_markdown, app.cover_letter, answers_blob)
+            if part
+        )
+        grounding = verify_grounded_content(
+            combined,
+            profile,
+            missing_skills=list(analysis.missing_skills or []) if analysis else None,
+        )
+        app.grounded_facts_used = grounding
+        if not grounding["grounded"]:
+            log_activity(
+                db,
+                agent_name="UserApproval",
+                action="grounding_warning",
+                status="warning",
+                entity_type="application",
+                entity_id=app.id,
+                summary="Potential ungrounded claims flagged while approving edited application.",
+                details=grounding,
+                user_id=app.user_id,
+            )
 
     app.approved_by_user = True
     app.approved_at = datetime.now(timezone.utc)

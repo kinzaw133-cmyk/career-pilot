@@ -269,20 +269,36 @@ def _generate_tailored_bundle(
         cover = generated.get("cover_letter") or base["cover_letter"]
         answers = generated.get("application_answers") or base["application_answers"]
 
-        # Verify LLM output did not hallucinate missing skills or fake work experience
+        # Verify LLM output did not hallucinate missing/unverified skills or fake work experience
         cv_ground = verify_grounded_content(cv_md, profile, missing_skills=missing)
         cover_ground = verify_grounded_content(cover, profile, missing_skills=missing)
         if not cv_ground["grounded"]:
             cv_md = base["customized_cv_markdown"]
         if not cover_ground["grounded"]:
             cover = base["cover_letter"]
+
+        if isinstance(answers, dict):
+            safe_answers: Dict[str, str] = {}
+            for q_key, ans_val in answers.items():
+                ans_text = str(ans_val or "").strip()
+                ans_ground = verify_grounded_content(
+                    ans_text, profile, missing_skills=missing
+                )
+                if ans_text and ans_ground["grounded"]:
+                    safe_answers[str(q_key)] = ans_text
+                elif q_key in base["application_answers"]:
+                    safe_answers[str(q_key)] = base["application_answers"][q_key]
+            answers = safe_answers or base["application_answers"]
+        else:
+            answers = base["application_answers"]
     else:
         cv_md = base["customized_cv_markdown"]
         cover = base["cover_letter"]
         answers = base["application_answers"]
 
+    answers_text = "\n".join(str(v) for v in (answers or {}).values() if v)
     grounding = verify_grounded_content(
-        f"{cv_md}\n\n{cover}", profile, missing_skills=missing
+        f"{cv_md}\n\n{cover}\n\n{answers_text}", profile, missing_skills=missing
     )
     return {
         "customized_cv_markdown": cv_md,

@@ -38,9 +38,11 @@ def health_check() -> HealthResponse:
         integrations={
             "llm_provider": "ollama",
             "ollama_enabled": settings.ollama_enabled,
+            "ollama_local_only": ollama_status["local_only"],
             "ollama_configured": settings.ollama_configured,
             "ollama_base_url": settings.ollama_base_url,
             "ollama_model": settings.ollama_model,
+            "ollama_resolved_model": ollama_status["resolved_model"],
             "ollama_fallback_model": settings.ollama_fallback_model,
             "ollama_reachable": ollama_status["available"],
             "ollama_primary_model_ready": ollama_status["primary_model_ready"],
