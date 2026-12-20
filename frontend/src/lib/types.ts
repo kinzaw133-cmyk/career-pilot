@@ -164,6 +164,9 @@ export interface CustomCVPreview {
   job_id: number;
   job_title: string;
   company: string;
+  job_category?: string;
+  available_categories?: string[];
+  model_used?: string;
   existing_application_id: number | null;
   selected_cv_id: number | null;
   selected_cv_title: string | null;

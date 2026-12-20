@@ -106,10 +106,13 @@ export function JobsPanel({
     try {
       let appId = preview.existing_application_id;
       if (!appId) {
-        const created = await api.prepareApplication(
-          preview.job_id,
-          preview.selected_cv_id ?? undefined
-        );
+        const created = await api.prepareApplication(preview.job_id, {
+          preferredCvId: preview.selected_cv_id ?? undefined,
+          roleCategory: preview.job_category,
+          customizedCvMarkdown: editCvMd,
+          coverLetter: editCover,
+          applicationAnswers: preview.application_answers,
+        });
         appId = created.id;
       }
       const approved = await api.approveApplication(appId, {

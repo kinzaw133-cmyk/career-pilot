@@ -5,12 +5,18 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from agents.base import format_profile_for_prompt, get_llm_client
+from agents.base import get_llm_client
 from agents.cv_portfolio_agent import select_best_cv_for_job
 from agents.job_analyzer_agent import analyze_single_job
 from database.models import Application, Job, JobAnalysis, Profile
 from services.application_service import create_application_draft
 from services.audit_service import log_activity
+from services.cv_customization_service import (
+    AVAILABLE_JOB_CATEGORIES,
+    build_role_tailored_summary,
+    detect_job_category,
+    order_skills_for_job,
+)
 from services.profile_service import get_active_profile
 from services.safety_service import (
     DuplicateApplicationError,
@@ -21,12 +27,17 @@ from services.safety_service import (
 
 
 def _format_project_markdown(proj: Dict[str, Any], is_top: bool) -> str:
-    """Format a verified project block, emphasizing job-matched technologies without fabrication."""
+    """Format a verified project block, emphasizing job-matched technologies & highlights without fabrication."""
     name = proj.get("name", "Project")
     role = proj.get("role", "Contributor")
     stack = proj.get("tech_stack") or []
     matched_stack = proj.get("matched_stack") or []
     desc = (proj.get("description") or "").strip()
+    highlights = [
+        str(h).strip()
+        for h in (proj.get("highlights") or [])
+        if str(h).strip()
+    ]
     live_url = proj.get("live_url") or ""
     repo_url = proj.get("github_url") or proj.get("url") or ""
 
@@ -34,6 +45,10 @@ def _format_project_markdown(proj: Dict[str, Any], is_top: bool) -> str:
     lines = [f"### {name} — {role}{badge}"]
     if desc:
         lines.append(f"- {desc}")
+    desc_low = desc.lower()
+    for bullet in highlights[:3]:
+        if bullet.lower() not in desc_low:
+            lines.append(f"- {bullet}")
     if matched_stack:
         lines.append(
             f"- Relevant Technologies Highlighted: {', '.join(matched_stack)}"
@@ -62,6 +77,8 @@ def _build_grounded_fallback_documents(
     analysis: Optional[JobAnalysis],
     cv_selection: Dict[str, Any],
     screening_questions: List[str],
+    job_category: Optional[str] = None,
+    custom_summary: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Generate truthful, ATS-friendly customized CV markdown, cover letter, and answers:
@@ -70,11 +87,14 @@ def _build_grounded_fallback_documents(
     - Never claims professional/work experience if the user only has project experience
     - Never claims missing job requirements
     """
+    category = job_category or cv_selection.get("job_category") or detect_job_category(
+        job.title, job.description, job.skills_required
+    )
     all_skills = list(profile.skills or [])
     matched_skills = list(analysis.matching_skills) if analysis and analysis.matching_skills else []
-    matched_lower = {s.lower() for s in matched_skills}
-    priority_skills = [s for s in all_skills if s.lower() in matched_lower] or matched_skills
-    additional_skills = [s for s in all_skills if s.lower() not in {p.lower() for p in priority_skills}]
+    priority_skills, additional_skills = order_skills_for_job(
+        all_skills, matched_skills, category
+    )
 
     # Keep ALL verified projects ordered by relevance (relevant first, remaining right after)
     ranked_projects = cv_selection.get("recommended_projects") or list(profile.projects or [])
@@ -113,7 +133,9 @@ def _build_grounded_fallback_documents(
     )
 
     role_label = (
-        getattr(profile, "profession", "") or profile.headline or "Software Developer"
+        category
+        if category != "Software Developer"
+        else (getattr(profile, "profession", "") or profile.headline or "Software Developer")
     )
     contact_bits = [bit for bit in (profile.location, profile.email, profile.phone) if bit]
     links_parts = []
@@ -139,12 +161,21 @@ def _build_grounded_fallback_documents(
     if not skills_section_lines:
         skills_section_lines.append("- Verified skills listed in uploaded CV.")
 
+    top_projs = ranked_projects[:3]
+    summary_text = (custom_summary or "").strip() or build_role_tailored_summary(
+        profile=profile,
+        job_title=job.title,
+        category=category,
+        priority_skills=priority_skills,
+        top_projects=top_projs,
+    )
+
     cv_sections = [
         f"# {profile.full_name}",
         f"**{role_label}**" + (f" | {' | '.join(contact_bits)}" if contact_bits else ""),
         " | ".join(links_parts) if links_parts else "",
         "",
-        f"## Summary\n{profile.summary or f'Focused {role_label} applying verified skills across practical projects.'}",
+        f"## Summary\n{summary_text}",
         "",
         "## Technical Skills\n" + "\n".join(skills_section_lines),
     ]
@@ -163,7 +194,6 @@ def _build_grounded_fallback_documents(
 
     cv_md = "\n".join(line for line in cv_sections if line is not None).strip() + "\n"
 
-    top_projs = ranked_projects[:3]
     proj_names = ", ".join(p.get("name", "") for p in top_projs if p.get("name"))
     skill_summary = ", ".join(priority_skills[:6]) or ", ".join(all_skills[:6]) or "core technical skills"
     edu_snippet = ""
@@ -223,6 +253,7 @@ def _build_grounded_fallback_documents(
         "cover_letter": cover_letter,
         "application_answers": answers,
         "portfolio_links_included": portfolio_links,
+        "job_category": category,
     }
 
 
@@ -233,53 +264,109 @@ def _generate_tailored_bundle(
     analysis: JobAnalysis,
     cv_selection: Dict[str, Any],
     screening_questions: Optional[List[str]] = None,
+    job_category: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Generate tailored CV markdown, cover letter & answers grounded cleanly in profile."""
+    """
+    Generate tailored CV markdown, cover letter & answers with AT MOST 1 compact
+    local Ollama (qwen2.5:1.5b) call. The deterministic scaffold guarantees contact
+    details, skills, education, certs, highlights, and ALL genuine projects are never dropped.
+    """
     questions = screening_questions or []
-    base = _build_grounded_fallback_documents(
-        profile, job, analysis, cv_selection, questions
+    category = job_category or cv_selection.get("job_category") or detect_job_category(
+        job.title, job.description, job.skills_required
     )
-    fallback = lambda: base
+    base = _build_grounded_fallback_documents(
+        profile, job, analysis, cv_selection, questions, job_category=category
+    )
+    fallback = lambda: {
+        "tailored_summary": "",
+        "cover_letter": base["cover_letter"],
+        "application_answers": base["application_answers"],
+    }
 
     llm = get_llm_client()
     missing = list(analysis.missing_skills or cv_selection.get("missing_skills") or [])
+    model_used = "heuristic_offline"
+
     if llm.is_configured:
         work_exp_rule = (
             ""
             if has_verified_work_experience(profile)
-            else "CRITICAL: Candidate has PROJECT experience only — NEVER claim paid work or professional employment experience. "
+            else "Candidate has PROJECT experience only — NEVER claim paid work or professional employment. "
         )
         system_prompt = (
-            "You are a strictly truthful job application assistant. Generate an ATS-friendly tailored CV "
-            "markdown, customized cover letter, and answers grounded 100% in the saved Candidate Profile. "
-            "Highlight relevant verified skills and reorder ALL verified projects by relevance WITHOUT dropping genuine projects. "
+            "You are a strictly truthful job application assistant. Using ONLY the verified facts below, "
+            "write concise tailored prose for this target role category. "
             f"{work_exp_rule}"
-            "Keep contact details, education, and certificates exact. Never claim missing skills. "
-            "Return JSON with keys: customized_cv_markdown, cover_letter, application_answers (dict)."
+            "NEVER claim missing skills or invent experience/degrees/employers. "
+            "Return JSON with keys: tailored_summary (2-3 sentences), cover_letter (concise), "
+            "application_answers (dict mapping each question to a short grounded answer)."
         )
-        user_prompt = (
-            f"CANDIDATE KNOWLEDGE BASE:\n{format_profile_for_prompt(profile)}\n\n"
-            f"ORDERED PROJECTS & CV SELECTION:\n{json.dumps(cv_selection, ensure_ascii=False)}\n\n"
-            f"JOB:\nTitle: {job.title}\nCompany: {job.company}\nDescription: {job.description[:3000]}\n"
-            f"Missing skills (NEVER CLAIM THESE): {missing}\n"
-            f"Screening questions: {questions}"
+        top_proj_brief = [
+            {
+                "name": p.get("name", ""),
+                "role": p.get("role", ""),
+                "matched_stack": (p.get("matched_stack") or [])[:6],
+                "desc": (p.get("description") or "")[:160],
+            }
+            for p in (cv_selection.get("recommended_projects") or [])[:3]
+        ]
+        priority_skills, _ = order_skills_for_job(
+            list(profile.skills or []),
+            list(analysis.matching_skills or []),
+            category,
+        )
+        user_prompt = json.dumps(
+            {
+                "target_category": category,
+                "candidate_name": profile.full_name,
+                "has_paid_experience": has_verified_work_experience(profile),
+                "verified_matching_skills": priority_skills[:12],
+                "education": [
+                    e.get("degree", "") for e in (profile.education or [])[:2] if e.get("degree")
+                ],
+                "top_projects": top_proj_brief,
+                "job_title": job.title,
+                "company": job.company,
+                "jd_excerpt": (job.description or "")[:900],
+                "missing_skills_do_not_claim": missing[:10],
+                "questions": list(base["application_answers"].keys())[:5],
+            },
+            ensure_ascii=False,
         )
         generated = llm.chat_json(system_prompt, user_prompt, fallback)
-        cv_md = generated.get("customized_cv_markdown") or base["customized_cv_markdown"]
-        cover = generated.get("cover_letter") or base["cover_letter"]
-        answers = generated.get("application_answers") or base["application_answers"]
+        model_used = str(generated.get("_model_used") or llm.model)
 
-        # Verify LLM output did not hallucinate missing/unverified skills or fake work experience
-        cv_ground = verify_grounded_content(cv_md, profile, missing_skills=missing)
-        cover_ground = verify_grounded_content(cover, profile, missing_skills=missing)
-        if not cv_ground["grounded"]:
+        # Splice only a grounded tailored summary into the deterministic ATS CV scaffold
+        cand_summary = str(generated.get("tailored_summary") or "").strip()
+        if cand_summary and verify_grounded_content(
+            cand_summary, profile, missing_skills=missing
+        )["grounded"]:
+            rebuilt = _build_grounded_fallback_documents(
+                profile,
+                job,
+                analysis,
+                cv_selection,
+                questions,
+                job_category=category,
+                custom_summary=cand_summary,
+            )
+            cv_md = rebuilt["customized_cv_markdown"]
+        else:
             cv_md = base["customized_cv_markdown"]
-        if not cover_ground["grounded"]:
+
+        cover_cand = str(generated.get("cover_letter") or "").strip()
+        if cover_cand and verify_grounded_content(
+            cover_cand, profile, missing_skills=missing
+        )["grounded"]:
+            cover = cover_cand
+        else:
             cover = base["cover_letter"]
 
-        if isinstance(answers, dict):
+        raw_answers = generated.get("application_answers")
+        if isinstance(raw_answers, dict):
             safe_answers: Dict[str, str] = {}
-            for q_key, ans_val in answers.items():
+            for q_key, ans_val in raw_answers.items():
                 ans_text = str(ans_val or "").strip()
                 ans_ground = verify_grounded_content(
                     ans_text, profile, missing_skills=missing
@@ -288,6 +375,8 @@ def _generate_tailored_bundle(
                     safe_answers[str(q_key)] = ans_text
                 elif q_key in base["application_answers"]:
                     safe_answers[str(q_key)] = base["application_answers"][q_key]
+            for base_q, base_a in base["application_answers"].items():
+                safe_answers.setdefault(base_q, base_a)
             answers = safe_answers or base["application_answers"]
         else:
             answers = base["application_answers"]
@@ -306,6 +395,8 @@ def _generate_tailored_bundle(
         "application_answers": answers,
         "portfolio_links_included": cv_selection.get("portfolio_links", []),
         "grounding": grounding,
+        "job_category": category,
+        "model_used": model_used,
     }
 
 
@@ -315,10 +406,13 @@ def preview_customized_application(
     preferred_cv_id: Optional[int] = None,
     screening_questions: Optional[List[str]] = None,
     user_id: Optional[int] = None,
+    role_category: Optional[str] = None,
+    regenerate: bool = False,
 ) -> Dict[str, Any]:
     """
     Generate a live editable customization preview & match analysis for job_id
     BEFORE saving/approving or exporting final PDF. Never alters original CVs or saved Profile.
+    Makes at most 1 compact local Ollama call.
     """
     q = db.query(Job).filter(Job.id == job_id)
     if user_id is not None:
@@ -339,7 +433,9 @@ def preview_customized_application(
         .first()
     )
     if analysis is None:
-        analysis = analyze_single_job(db, job.id, user_id=uid)
+        analysis = analyze_single_job(
+            db, job.id, user_id=uid, role_category=role_category, use_llm=False
+        )
 
     cv_selection = select_best_cv_for_job(
         db,
@@ -347,6 +443,11 @@ def preview_customized_application(
         profile,
         preferred_cv_id=preferred_cv_id or analysis.recommended_cv_id,
         user_id=uid,
+        role_category=role_category,
+        use_llm=False,
+    )
+    resolved_category = cv_selection.get("job_category") or detect_job_category(
+        job.title, job.description, job.skills_required, override_category=role_category
     )
     existing_app = (
         db.query(Application)
@@ -354,30 +455,46 @@ def preview_customized_application(
         .first()
     )
 
-    if existing_app and preferred_cv_id is None:
+    if (
+        existing_app
+        and not regenerate
+        and preferred_cv_id is None
+        and role_category is None
+    ):
         cv_md = existing_app.customized_cv_markdown
         cover = existing_app.cover_letter
         answers = existing_app.application_answers or {}
         grounding = verify_grounded_content(
-            f"{cv_md}\n\n{cover}",
+            f"{cv_md}\n\n{cover}\n\n" + "\n".join(str(v) for v in answers.values() if v),
             profile,
             missing_skills=list(analysis.missing_skills or []),
         )
         portfolio_links = existing_app.portfolio_links_included or cv_selection.get("portfolio_links", [])
+        model_used = "saved_draft"
     else:
         bundle = _generate_tailored_bundle(
-            db, job, profile, analysis, cv_selection, screening_questions
+            db,
+            job,
+            profile,
+            analysis,
+            cv_selection,
+            screening_questions,
+            job_category=resolved_category,
         )
         cv_md = bundle["customized_cv_markdown"]
         cover = bundle["cover_letter"]
         answers = bundle["application_answers"]
         grounding = bundle["grounding"]
         portfolio_links = bundle["portfolio_links_included"]
+        model_used = bundle["model_used"]
 
     return {
         "job_id": job.id,
         "job_title": job.title,
         "company": job.company,
+        "job_category": resolved_category,
+        "available_categories": list(AVAILABLE_JOB_CATEGORIES),
+        "model_used": model_used,
         "existing_application_id": existing_app.id if existing_app else None,
         "selected_cv_id": cv_selection.get("selected_cv_id"),
         "selected_cv_title": cv_selection.get("selected_cv_title"),
@@ -411,8 +528,15 @@ def prepare_application_for_job(
     notes: str = "",
     workflow_run_id: Optional[str] = None,
     user_id: Optional[int] = None,
+    role_category: Optional[str] = None,
+    customized_cv_markdown: Optional[str] = None,
+    cover_letter: Optional[str] = None,
+    application_answers: Optional[Dict[str, str]] = None,
 ) -> Application:
-    """Prepare editable CV selection, tailored CV, cover letter, prioritized projects, and answers."""
+    """
+    Prepare editable CV selection, tailored CV, cover letter, prioritized projects, and answers.
+    When pre-previewed/edited content is supplied, skips re-invoking Ollama (single-step save).
+    """
     q = db.query(Job).filter(Job.id == job_id)
     if user_id is not None:
         q = q.filter(Job.user_id == user_id)
@@ -437,7 +561,12 @@ def prepare_application_for_job(
     )
     if analysis is None:
         analysis = analyze_single_job(
-            db, job.id, workflow_run_id=workflow_run_id, user_id=uid
+            db,
+            job.id,
+            workflow_run_id=workflow_run_id,
+            user_id=uid,
+            role_category=role_category,
+            use_llm=False,
         )
 
     cv_selection = select_best_cv_for_job(
@@ -447,11 +576,39 @@ def prepare_application_for_job(
         preferred_cv_id=preferred_cv_id or analysis.recommended_cv_id,
         workflow_run_id=workflow_run_id,
         user_id=uid,
+        role_category=role_category,
+        use_llm=False,
     )
 
-    bundle = _generate_tailored_bundle(
-        db, job, profile, analysis, cv_selection, screening_questions
-    )
+    if customized_cv_markdown is not None:
+        base_fallback = _build_grounded_fallback_documents(
+            profile,
+            job,
+            analysis,
+            cv_selection,
+            screening_questions or [],
+            job_category=cv_selection.get("job_category"),
+        )
+        bundle = {
+            "customized_cv_markdown": customized_cv_markdown,
+            "cover_letter": cover_letter if cover_letter is not None else base_fallback["cover_letter"],
+            "application_answers": (
+                application_answers
+                if application_answers is not None
+                else base_fallback["application_answers"]
+            ),
+            "portfolio_links_included": cv_selection.get("portfolio_links", []),
+        }
+    else:
+        bundle = _generate_tailored_bundle(
+            db,
+            job,
+            profile,
+            analysis,
+            cv_selection,
+            screening_questions,
+            job_category=cv_selection.get("job_category"),
+        )
 
     combined_notes = notes
     if cv_selection.get("outdated_warning"):

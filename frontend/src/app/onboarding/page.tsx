@@ -2,6 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  ProfileSectionsEditor,
+  RoleCategoryDatalist,
+  type EditableRecord,
+} from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 
@@ -19,16 +24,13 @@ export default function OnboardingPage() {
   const [expYears, setExpYears] = useState("0");
   const [skillsText, setSkillsText] = useState("");
   const [desiredRolesText, setDesiredRolesText] = useState("");
-  const [educationDegree, setEducationDegree] = useState("");
-  const [educationSchool, setEducationSchool] = useState("");
-  const [educationYear, setEducationYear] = useState("");
   const [githubUsername, setGithubUsername] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
-  const [extractedEducation, setExtractedEducation] = useState<Array<Record<string, unknown>> | null>(null);
-  const [extractedCerts, setExtractedCerts] = useState<Array<Record<string, unknown>> | null>(null);
-  const [extractedExp, setExtractedExp] = useState<Array<Record<string, unknown>> | null>(null);
-  const [extractedProjects, setExtractedProjects] = useState<Array<Record<string, unknown>> | null>(null);
+  const [educationList, setEducationList] = useState<EditableRecord[]>([]);
+  const [certificationsList, setCertificationsList] = useState<EditableRecord[]>([]);
+  const [experienceList, setExperienceList] = useState<EditableRecord[]>([]);
+  const [projectsList, setProjectsList] = useState<EditableRecord[]>([]);
   const [uploadedCvId, setUploadedCvId] = useState<number | null>(null);
   const [cvFile, setCvFile] = useState<File | null>(null);
   const [cvRoleFocus, setCvRoleFocus] = useState("Full-Stack Developer");
@@ -55,12 +57,10 @@ export default function OnboardingPage() {
       setGithubUsername(profile.github_username || "");
       setPortfolioUrl(profile.portfolio_url || "");
       setLinkedinUrl(profile.links?.linkedin || "");
-      if (profile.education && profile.education.length > 0) {
-        const edu = profile.education[0];
-        setEducationDegree(String(edu.degree || ""));
-        setEducationSchool(String(edu.institution || ""));
-        setEducationYear(String(edu.graduation_year || ""));
-      }
+      setEducationList(profile.education || []);
+      setCertificationsList(profile.certifications || []);
+      setExperienceList(profile.experience || []);
+      setProjectsList(profile.projects || []);
       if (profile.profession || profile.headline) {
         setCvRoleFocus(profile.profession || profile.headline);
       }
@@ -93,17 +93,12 @@ export default function OnboardingPage() {
       if (ext.github_username) setGithubUsername(ext.github_username);
       if (ext.portfolio_url) setPortfolioUrl(ext.portfolio_url);
       if (ext.links?.linkedin) setLinkedinUrl(ext.links.linkedin);
-      if (ext.education && ext.education.length > 0) {
-        setExtractedEducation(ext.education);
-        setEducationDegree(String(ext.education[0].degree || ""));
-        setEducationSchool(String(ext.education[0].institution || ""));
-        setEducationYear(String(ext.education[0].graduation_year || ""));
-      }
-      setExtractedCerts(ext.certifications || []);
-      setExtractedExp(ext.experience || []);
-      setExtractedProjects(ext.projects || []);
+      setEducationList(ext.education || []);
+      setCertificationsList(ext.certifications || []);
+      setExperienceList(ext.experience || []);
+      setProjectsList(ext.projects || []);
       setMessage(
-        `Extracted ${ext.skills.length} skills, ${ext.projects.length} projects, ${ext.education.length} education entries, and ${ext.certifications.length} certificates. Review below and click Save Profile.`
+        `Extracted ${ext.skills.length} skills, ${ext.projects.length} projects, ${ext.education.length} education entries, ${ext.certifications.length} certificates, and ${ext.experience.length} experience/leadership entries. Review and edit below, then click Confirm & Save Profile.`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not extract profile from CV.");
@@ -118,7 +113,12 @@ export default function OnboardingPage() {
     setMessage("");
     setSaving(true);
     try {
-      const skills = skillsText
+      let nextFullName = fullName;
+      let nextProfession = profession;
+      let nextPhone = phone;
+      let nextSummary = summary;
+      let nextLocation = location;
+      let nextSkills = skillsText
         .split(",")
         .map((s) => s.trim())
         .filter(Boolean);
@@ -126,26 +126,19 @@ export default function OnboardingPage() {
         .split(",")
         .map((r) => r.trim())
         .filter(Boolean);
+      let nextEducation = educationList.filter(
+        (edu) => String(edu.degree || "").trim() || String(edu.institution || "").trim()
+      );
+      let nextCerts = certificationsList.filter((c) => String(c.name || "").trim());
+      let nextExp = experienceList.filter(
+        (ex) => String(ex.title || "").trim() || String(ex.organization || "").trim()
+      );
+      let nextProjects = projectsList.filter((p) => String(p.name || "").trim());
+      let nextGithub = githubUsername;
+      let nextPortfolio = portfolioUrl;
+      let nextLinkedin = linkedinUrl;
 
-      const education = extractedEducation && extractedEducation.length > 0
-        ? [
-            {
-              degree: educationDegree || String(extractedEducation[0].degree || ""),
-              institution: educationSchool || String(extractedEducation[0].institution || ""),
-              graduation_year: educationYear || String(extractedEducation[0].graduation_year || ""),
-            },
-            ...extractedEducation.slice(1),
-          ]
-        : educationDegree
-        ? [
-            {
-              degree: educationDegree,
-              institution: educationSchool,
-              graduation_year: educationYear,
-            },
-          ]
-        : profile?.education || [];
-
+      // If user attached a CV without clicking "Extract" first, upload AND merge extracted gaps cleanly.
       if (uploadedCvId === null && cvFile) {
         const fd = new FormData();
         fd.append("file", cvFile);
@@ -153,31 +146,47 @@ export default function OnboardingPage() {
         fd.append("is_default", "true");
         const up = await api.uploadCV(fd);
         setUploadedCvId(up.id);
+        const ext = await api.getExtractedProfile(up.id);
+        if (!nextFullName && ext.full_name) nextFullName = ext.full_name;
+        if (!nextProfession && (ext.profession || ext.headline)) {
+          nextProfession = ext.profession || ext.headline;
+        }
+        if (!nextPhone && ext.phone) nextPhone = ext.phone;
+        if (!nextLocation && ext.location) nextLocation = ext.location;
+        if (!nextSummary && ext.summary) nextSummary = ext.summary;
+        if (nextSkills.length === 0 && ext.skills?.length) nextSkills = ext.skills;
+        if (!nextGithub && ext.github_username) nextGithub = ext.github_username;
+        if (!nextPortfolio && ext.portfolio_url) nextPortfolio = ext.portfolio_url;
+        if (!nextLinkedin && ext.links?.linkedin) nextLinkedin = ext.links.linkedin;
+        if (nextEducation.length === 0 && ext.education?.length) nextEducation = ext.education;
+        if (nextCerts.length === 0 && ext.certifications?.length) nextCerts = ext.certifications;
+        if (nextExp.length === 0 && ext.experience?.length) nextExp = ext.experience;
+        if (nextProjects.length === 0 && ext.projects?.length) nextProjects = ext.projects;
       }
 
       const updated = await api.completeOnboarding({
-        full_name: fullName,
-        profession,
-        headline: profession,
-        phone,
-        summary,
-        location,
+        full_name: nextFullName,
+        profession: nextProfession,
+        headline: nextProfession,
+        phone: nextPhone,
+        summary: nextSummary,
+        location: nextLocation,
         work_preference: workPref,
         salary_expectation: salaryExpectation,
         experience_years: Number(expYears) || 0,
-        skills,
+        skills: nextSkills,
         desired_roles: desiredRoles,
-        education,
-        certifications: extractedCerts ?? profile?.certifications ?? [],
-        experience: extractedExp ?? profile?.experience ?? [],
-        projects: extractedProjects ?? profile?.projects ?? [],
-        github_username: githubUsername,
-        portfolio_url: portfolioUrl,
+        education: nextEducation,
+        certifications: nextCerts,
+        experience: nextExp,
+        projects: nextProjects,
+        github_username: nextGithub,
+        portfolio_url: nextPortfolio,
         links: {
           ...(profile?.links || {}),
-          linkedin: linkedinUrl,
-          github: githubUsername ? `https://github.com/${githubUsername}` : "",
-          portfolio: portfolioUrl,
+          linkedin: nextLinkedin,
+          github: nextGithub ? `https://github.com/${nextGithub}` : "",
+          portfolio: nextPortfolio,
         },
         preferences: {
           ...(profile?.preferences || {}),
@@ -187,9 +196,9 @@ export default function OnboardingPage() {
       });
       setProfile(updated);
 
-      if (githubUsername) {
+      if (nextGithub) {
         try {
-          await api.syncGitHub(githubUsername);
+          await api.syncGitHub(nextGithub);
         } catch {
           // Non-blocking if offline
         }
@@ -244,7 +253,13 @@ export default function OnboardingPage() {
             </div>
             <div className="field">
               <label>Target Role Focus for This CV</label>
-              <input value={cvRoleFocus} onChange={(e) => setCvRoleFocus(e.target.value)} />
+              <input
+                list="onboarding-role-presets"
+                value={cvRoleFocus}
+                onChange={(e) => setCvRoleFocus(e.target.value)}
+                placeholder="Full-Stack Developer, Python Developer, or Django Developer"
+              />
+              <RoleCategoryDatalist id="onboarding-role-presets" />
             </div>
           </div>
           <button
@@ -339,30 +354,6 @@ export default function OnboardingPage() {
 
           <div className="form-grid">
             <div className="field">
-              <label>Highest Degree / Program</label>
-              <input
-                value={educationDegree}
-                onChange={(e) => setEducationDegree(e.target.value)}
-                placeholder="e.g., BS Computer Science"
-              />
-            </div>
-            <div className="field">
-              <label>University / Institution</label>
-              <input
-                value={educationSchool}
-                onChange={(e) => setEducationSchool(e.target.value)}
-                placeholder="Institution name"
-              />
-            </div>
-            <div className="field">
-              <label>Graduation Year</label>
-              <input
-                value={educationYear}
-                onChange={(e) => setEducationYear(e.target.value)}
-                placeholder="e.g., 2028"
-              />
-            </div>
-            <div className="field">
               <label>GitHub Username</label>
               <input value={githubUsername} onChange={(e) => setGithubUsername(e.target.value)} />
             </div>
@@ -376,19 +367,16 @@ export default function OnboardingPage() {
             </div>
           </div>
 
-          {extractedProjects && extractedProjects.length > 0 && (
-            <div className="alert alert-info">
-              <strong>Verified Projects Extracted ({extractedProjects.length}):</strong>{" "}
-              {extractedProjects.map((p) => String(p.name || "")).filter(Boolean).join(", ")}
-              {extractedCerts && extractedCerts.length > 0 && (
-                <span>
-                  {" "}
-                  &bull; <strong>Certificates ({extractedCerts.length}):</strong>{" "}
-                  {extractedCerts.map((c) => String(c.name || "")).filter(Boolean).join(", ")}
-                </span>
-              )}
-            </div>
-          )}
+          <ProfileSectionsEditor
+            education={educationList}
+            onChangeEducation={setEducationList}
+            certifications={certificationsList}
+            onChangeCertifications={setCertificationsList}
+            experience={experienceList}
+            onChangeExperience={setExperienceList}
+            projects={projectsList}
+            onChangeProjects={setProjectsList}
+          />
 
           <div className="row-actions" style={{ justifyContent: "space-between", marginTop: 12 }}>
             <button type="submit" className="btn btn-primary" disabled={saving}>

@@ -3,6 +3,10 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ProfileSectionsEditor,
+  type EditableRecord,
+} from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import type { AutomationRule, GoogleOAuthStatus } from "@/lib/types";
@@ -19,12 +23,17 @@ function SettingsContent() {
   const [location, setLocation] = useState("");
   const [workPref, setWorkPref] = useState("remote");
   const [salaryExpectation, setSalaryExpectation] = useState("");
+  const [expYears, setExpYears] = useState("0");
   const [skillsText, setSkillsText] = useState("");
   const [desiredRolesText, setDesiredRolesText] = useState("");
   const [githubUsername, setGithubUsername] = useState("");
   const [portfolioUrl, setPortfolioUrl] = useState("");
   const [linkedinUrl, setLinkedinUrl] = useState("");
   const [summary, setSummary] = useState("");
+  const [educationList, setEducationList] = useState<EditableRecord[]>([]);
+  const [certificationsList, setCertificationsList] = useState<EditableRecord[]>([]);
+  const [experienceList, setExperienceList] = useState<EditableRecord[]>([]);
+  const [projectsList, setProjectsList] = useState<EditableRecord[]>([]);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
 
@@ -51,12 +60,17 @@ function SettingsContent() {
       setLocation(profile.location || "");
       setWorkPref(profile.work_preference || "remote");
       setSalaryExpectation(profile.salary_expectation || "");
+      setExpYears(String(profile.experience_years ?? 0));
       setSkillsText((profile.skills || []).join(", "));
       setDesiredRolesText((profile.desired_roles || []).join(", "));
       setGithubUsername(profile.github_username || "");
       setPortfolioUrl(profile.portfolio_url || "");
       setLinkedinUrl(profile.links?.linkedin || "");
       setSummary(profile.summary || "");
+      setEducationList(profile.education || []);
+      setCertificationsList(profile.certifications || []);
+      setExperienceList(profile.experience || []);
+      setProjectsList(profile.projects || []);
     }
   }, [profile]);
 
@@ -91,6 +105,7 @@ function SettingsContent() {
         location,
         work_preference: workPref,
         salary_expectation: salaryExpectation,
+        experience_years: Number(expYears) || 0,
         skills: skillsText
           .split(",")
           .map((s) => s.trim())
@@ -99,6 +114,14 @@ function SettingsContent() {
           .split(",")
           .map((r) => r.trim())
           .filter(Boolean),
+        education: educationList.filter(
+          (edu) => String(edu.degree || "").trim() || String(edu.institution || "").trim()
+        ),
+        certifications: certificationsList.filter((c) => String(c.name || "").trim()),
+        experience: experienceList.filter(
+          (ex) => String(ex.title || "").trim() || String(ex.organization || "").trim()
+        ),
+        projects: projectsList.filter((p) => String(p.name || "").trim()),
         github_username: githubUsername,
         portfolio_url: portfolioUrl,
         summary,
@@ -240,6 +263,16 @@ function SettingsContent() {
               />
             </div>
             <div className="field">
+              <label>Paid Experience (Years)</label>
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                value={expYears}
+                onChange={(e) => setExpYears(e.target.value)}
+              />
+            </div>
+            <div className="field">
               <label>GitHub Username</label>
               <input value={githubUsername} onChange={(e) => setGithubUsername(e.target.value)} />
             </div>
@@ -265,6 +298,16 @@ function SettingsContent() {
             <label>Summary</label>
             <textarea rows={3} value={summary} onChange={(e) => setSummary(e.target.value)} />
           </div>
+          <ProfileSectionsEditor
+            education={educationList}
+            onChangeEducation={setEducationList}
+            certifications={certificationsList}
+            onChangeCertifications={setCertificationsList}
+            experience={experienceList}
+            onChangeExperience={setExperienceList}
+            projects={projectsList}
+            onChangeProjects={setProjectsList}
+          />
           <button type="submit" className="btn btn-primary">
             Save Profile Changes
           </button>

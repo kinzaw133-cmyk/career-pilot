@@ -229,10 +229,22 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
-  previewCustomCV: (jobId: number, preferredCvId?: number) =>
+  previewCustomCV: (
+    jobId: number,
+    options?: {
+      preferredCvId?: number;
+      roleCategory?: string;
+      regenerate?: boolean;
+    }
+  ) =>
     apiRequest<CustomCVPreview>("/api/applications/preview", {
       method: "POST",
-      body: JSON.stringify({ job_id: jobId, preferred_cv_id: preferredCvId ?? null }),
+      body: JSON.stringify({
+        job_id: jobId,
+        preferred_cv_id: options?.preferredCvId ?? null,
+        role_category: options?.roleCategory ?? null,
+        regenerate: options?.regenerate ?? false,
+      }),
     }),
   getPortfolio: () =>
     apiRequest<{
@@ -248,10 +260,26 @@ export const api = {
     ),
 
   listApplications: () => apiRequest<ApplicationRecord[]>("/api/applications"),
-  prepareApplication: (jobId: number, preferredCvId?: number) =>
+  prepareApplication: (
+    jobId: number,
+    options?: {
+      preferredCvId?: number;
+      roleCategory?: string;
+      customizedCvMarkdown?: string;
+      coverLetter?: string;
+      applicationAnswers?: Record<string, string>;
+    }
+  ) =>
     apiRequest<ApplicationRecord>("/api/applications/prepare", {
       method: "POST",
-      body: JSON.stringify({ job_id: jobId, preferred_cv_id: preferredCvId ?? null }),
+      body: JSON.stringify({
+        job_id: jobId,
+        preferred_cv_id: options?.preferredCvId ?? null,
+        role_category: options?.roleCategory ?? null,
+        customized_cv_markdown: options?.customizedCvMarkdown ?? null,
+        cover_letter: options?.coverLetter ?? null,
+        application_answers: options?.applicationAnswers ?? null,
+      }),
     }),
   selectApplicationCV: (appId: number, cvId: number) =>
     apiRequest<ApplicationRecord>(`/api/applications/${appId}/select-cv`, {

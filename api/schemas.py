@@ -349,13 +349,19 @@ class ApplicationPrepareRequest(BaseModel):
     job_id: int
     screening_questions: List[str] = Field(default_factory=list)
     preferred_cv_id: Optional[int] = None
+    role_category: Optional[str] = None
     submission_method: str = "manual_assisted"
     notes: str = ""
+    customized_cv_markdown: Optional[str] = None
+    cover_letter: Optional[str] = None
+    application_answers: Optional[Dict[str, str]] = None
 
 
 class CustomCVPreviewRequest(BaseModel):
     job_id: int
     preferred_cv_id: Optional[int] = None
+    role_category: Optional[str] = None
+    regenerate: bool = False
     screening_questions: List[str] = Field(default_factory=list)
 
 
@@ -363,6 +369,9 @@ class CustomCVPreviewResponse(BaseModel):
     job_id: int
     job_title: str
     company: str
+    job_category: str = "Software Developer"
+    available_categories: List[str] = Field(default_factory=list)
+    model_used: str = "heuristic_offline"
     existing_application_id: Optional[int] = None
     selected_cv_id: Optional[int] = None
     selected_cv_title: Optional[str] = None

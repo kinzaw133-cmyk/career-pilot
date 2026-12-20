@@ -1,6 +1,11 @@
 "use client";
 
 import React, { useState } from "react";
+import {
+  ProfileSectionsEditor,
+  RoleCategoryDatalist,
+  type EditableRecord,
+} from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
 import { api, downloadProtectedFile } from "@/lib/api";
 import type { CVDocument, CVExtractedProfile, GitHubRepo, ProfileData } from "@/lib/types";
@@ -44,6 +49,10 @@ export function CvDocsPanel({
   const [revLinkedin, setRevLinkedin] = useState("");
   const [revSummary, setRevSummary] = useState("");
   const [revSkills, setRevSkills] = useState("");
+  const [revEducation, setRevEducation] = useState<EditableRecord[]>([]);
+  const [revCertifications, setRevCertifications] = useState<EditableRecord[]>([]);
+  const [revExperience, setRevExperience] = useState<EditableRecord[]>([]);
+  const [revProjects, setRevProjects] = useState<EditableRecord[]>([]);
   const [replaceLists, setReplaceLists] = useState(false);
 
   const openExtractionReview = async (cvId: number) => {
@@ -61,6 +70,10 @@ export function CvDocsPanel({
       setRevLinkedin(ext.links?.linkedin || "");
       setRevSummary(ext.summary || "");
       setRevSkills((ext.skills || []).join(", "));
+      setRevEducation(ext.education || []);
+      setRevCertifications(ext.certifications || []);
+      setRevExperience(ext.experience || []);
+      setRevProjects(ext.projects || []);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not extract profile from CV.");
     } finally {
@@ -121,10 +134,14 @@ export function CvDocsPanel({
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean),
-        education: reviewCv.education,
-        certifications: reviewCv.certifications,
-        experience: reviewCv.experience,
-        projects: reviewCv.projects,
+        education: revEducation.filter(
+          (e) => String(e.degree || "").trim() || String(e.institution || "").trim()
+        ),
+        certifications: revCertifications.filter((c) => String(c.name || "").trim()),
+        experience: revExperience.filter(
+          (ex) => String(ex.title || "").trim() || String(ex.organization || "").trim()
+        ),
+        projects: revProjects.filter((p) => String(p.name || "").trim()),
         replace_lists: replaceLists,
       });
       setProfile(updated);
@@ -175,8 +192,9 @@ export function CvDocsPanel({
       {profile?.onboarding_completed && (
         <div className="alert alert-success">
           <strong>Reusable Profile Active:</strong> Your verified skills ({profile.skills.length}),
-          education ({profile.education.length}), certificates ({profile.certifications.length}), and
-          projects ({profile.projects.length}) are saved—no need to re-upload your CV for new jobs.
+          education ({profile.education.length}), certificates ({profile.certifications.length}),
+          experience ({profile.experience.length}), and projects ({profile.projects.length}) are
+          saved—no need to re-upload your CV for new jobs.
         </div>
       )}
 
@@ -205,7 +223,13 @@ export function CvDocsPanel({
             </div>
             <div className="field">
               <label>Target Role Focus</label>
-              <input value={roleFocus} onChange={(e) => setRoleFocus(e.target.value)} />
+              <input
+                list="cv-role-presets"
+                value={roleFocus}
+                onChange={(e) => setRoleFocus(e.target.value)}
+                placeholder="Full-Stack Developer, Python Developer, or Django Developer"
+              />
+              <RoleCategoryDatalist id="cv-role-presets" />
             </div>
             <div className="field" style={{ justifyContent: "flex-end" }}>
               <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
@@ -283,14 +307,16 @@ export function CvDocsPanel({
               <label>Confirmed Technical Skills (comma-separated)</label>
               <input value={revSkills} onChange={(e) => setRevSkills(e.target.value)} />
             </div>
-            <div className="muted" style={{ marginBottom: 10 }}>
-              <strong>Extracted Sections:</strong>{" "}
-              {reviewCv.education.length} education, {reviewCv.certifications.length} certificates,{" "}
-              {reviewCv.experience.length} work/leadership entries, {reviewCv.projects.length} projects.
-              {reviewCv.experience.length === 0 && (
-                <span> (No paid employment found — projects remain accurately labeled as projects.)</span>
-              )}
-            </div>
+            <ProfileSectionsEditor
+              education={revEducation}
+              onChangeEducation={setRevEducation}
+              certifications={revCertifications}
+              onChangeCertifications={setRevCertifications}
+              experience={revExperience}
+              onChangeExperience={setRevExperience}
+              projects={revProjects}
+              onChangeProjects={setRevProjects}
+            />
             <label style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 13.5 }}>
               <input
                 type="checkbox"

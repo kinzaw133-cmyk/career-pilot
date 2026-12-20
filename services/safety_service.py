@@ -125,18 +125,20 @@ def has_verified_work_experience(profile: Profile) -> bool:
 
 
 _SKILL_ALIAS_GROUPS: Tuple[Tuple[str, ...], ...] = (
-    ("next.js", "nextjs"),
+    ("next.js", "nextjs", "next js"),
     ("react", "react.js", "reactjs"),
     ("django rest framework (drf)", "django rest framework", "drf"),
     ("postgresql", "postgres"),
     ("tailwind css", "tailwindcss", "tailwind"),
-    ("node.js", "nodejs"),
+    ("node.js", "nodejs", "node js"),
     ("express.js", "expressjs", "express"),
     ("html5", "html"),
     ("css3", "css"),
     ("rest apis", "rest api", "restful apis", "restful api"),
     ("scikit-learn", "sklearn"),
     ("vue.js", "vuejs", "vue"),
+    ("vs code", "vscode"),
+    ("ci/cd", "cicd"),
 )
 
 _HIGH_RISK_TECH_TERMS: Tuple[str, ...] = (
@@ -193,18 +195,18 @@ _HIGH_RISK_TECH_TERMS: Tuple[str, ...] = (
 )
 
 
-def _strip_tech_version(term: str) -> str:
+def strip_tech_version(term: str) -> str:
     """Normalize trailing major/minor versions (e.g., 'Next.js 15' -> 'next.js')."""
     lowered = re.sub(r"\s+", " ", (term or "").strip().lower())
     return re.sub(r"\s+\d+(?:\.\d+)?$", "", lowered).strip()
 
 
-def _skill_variants(skill: str) -> List[str]:
+def skill_variants(skill: str) -> List[str]:
     """Return canonical alias/version variants for safe word-boundary matching."""
     raw = re.sub(r"\s+", " ", (skill or "").strip().lower())
     if not raw:
         return []
-    stripped = _strip_tech_version(raw)
+    stripped = strip_tech_version(raw)
     variants = {raw}
     if stripped:
         variants.add(stripped)
@@ -214,7 +216,7 @@ def _skill_variants(skill: str) -> List[str]:
     return sorted(variants, key=len, reverse=True)
 
 
-def _contains_term(text_lower: str, term: str) -> bool:
+def contains_term(text_lower: str, term: str) -> bool:
     """Check whether term appears on word/token boundaries inside text_lower."""
     clean = (term or "").strip().lower()
     if not clean:
@@ -223,9 +225,26 @@ def _contains_term(text_lower: str, term: str) -> bool:
     return re.search(pattern, text_lower) is not None
 
 
-def _skill_matches_text(skill: str, text_lower: str) -> bool:
+def skill_matches_text(skill: str, text_lower: str) -> bool:
     """Match a skill/technology or its known aliases cleanly on token boundaries."""
-    return any(_contains_term(text_lower, v) for v in _skill_variants(skill))
+    return any(contains_term(text_lower, v) for v in skill_variants(skill))
+
+
+def canonical_skill_key(skill: str) -> str:
+    """Return a stable deduplication key uniting known aliases and version suffixes."""
+    raw = re.sub(r"\s+", " ", (skill or "").strip().lower())
+    stripped = strip_tech_version(raw)
+    for group in _SKILL_ALIAS_GROUPS:
+        if raw in group or stripped in group:
+            return group[0]
+    return stripped or raw
+
+
+# Backwards-compatible internal aliases
+_strip_tech_version = strip_tech_version
+_skill_variants = skill_variants
+_contains_term = contains_term
+_skill_matches_text = skill_matches_text
 
 
 def _verified_skill_variants(profile: Profile) -> set[str]:

@@ -292,3 +292,241 @@ def test_cv_upload_size_limit_and_download_path_containment(client: TestClient, 
     non_demo_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
     reset_res = client.post("/api/profile/reset", headers=non_demo_headers)
     assert reset_res.status_code == 403
+
+
+def test_cv_parser_aliases_leadership_type_and_project_metadata():
+    from types import SimpleNamespace
+    from integrations.document_parser import parse_cv_structured
+    from services.safety_service import has_verified_work_experience
+
+    leadership_cv = (
+        "AMNA TARIQ\n"
+        "DJANGO & FULL-STACK DEVELOPER\n"
+        "Karachi, Pakistan • +92 3011234567 • amna.tariq@example.com\n"
+        "GitHub: https://github.com/amnatariq-dev\n"
+        "PROFESSIONAL SUMMARY\n"
+        "CS student building Django APIs and Next.js web platforms.\n"
+        "TECHNICAL SKILLS\n"
+        "Backend: Python / Django / DRF; Celery; pytest; Postgres\n"
+        "Frontend: NextJS / ReactJS; TailwindCSS\n"
+        "ACADEMIC LEADERSHIP\n"
+        "Team Leader — CampusPortal | 2025 - 2026\n"
+        "• Coordinated a team of 2 delivering the frontend.\n"
+        "PROJECTS\n"
+        "HirePulse - Django Job Tracker\n"
+        "Role: Backend Developer\n"
+        "Tech Stack: Python, Django, DRF, PostgreSQL\n"
+        "Built REST APIs for job tracking.\n"
+        "• Implemented filtering and JWT authentication.\n"
+        "• Added automated pytest coverage for core endpoints.\n"
+        "Repository: https://github.com/amnatariq-dev/hirepulse\n"
+        "Live Demo: https://hirepulse.vercel.app\n"
+        "EDUCATION\n"
+        "BS Computer Science — FAST-NUCES | Expected 2027\n"
+        "CERTIFICATIONS\n"
+        "Django Web Framework — Meta | May 2026\n"
+    )
+    parsed = parse_cv_structured(leadership_cv, role_focus="Django Developer")
+    skills_low = {s.lower() for s in parsed["skills"]}
+    assert "next.js" in skills_low
+    assert "react.js" in skills_low
+    assert "tailwind css" in skills_low
+    assert "postgresql" in skills_low
+    assert "django rest framework (drf)" in skills_low
+    assert "celery" in skills_low
+    assert "pytest" in skills_low
+    assert parsed["contact_info"]["full_name"] == "Amna Tariq"
+
+    # Academic Leadership must NOT be classified as Work Experience
+    assert len(parsed["experience"]) == 1
+    assert parsed["experience"][0]["type"] == "Academic Leadership"
+    fake_profile = SimpleNamespace(experience=parsed["experience"])
+    assert has_verified_work_experience(fake_profile) is False
+
+    # Short prose continuation & metadata lines must NOT spawn bogus project entries
+    assert len(parsed["projects"]) == 1
+    proj = parsed["projects"][0]
+    assert proj["name"] == "HirePulse"
+    assert proj["role"] == "Backend Developer"
+    assert proj["url"] == "https://github.com/amnatariq-dev/hirepulse"
+    assert proj["live_url"] == "https://hirepulse.vercel.app"
+    assert len(proj["highlights"]) >= 2
+
+    # Real employment & internship sections keep accurate types
+    employed_cv = (
+        "OMAR REHMAN\n"
+        "PYTHON DEVELOPER\n"
+        "omar@example.com\n"
+        "WORK EXPERIENCE\n"
+        "Junior Python Developer — Acme Labs | 2024 - 2026\n"
+        "• Built Django APIs.\n"
+    )
+    emp_parsed = parse_cv_structured(employed_cv)
+    assert emp_parsed["experience"][0]["type"] == "Work Experience"
+    assert has_verified_work_experience(SimpleNamespace(experience=emp_parsed["experience"])) is True
+
+
+def test_parse_cv_structured_grounds_llm_output_and_budgets_prompt(monkeypatch):
+    from integrations.document_parser import parse_cv_structured
+    from integrations.ollama_client import OllamaClient
+
+    captured = {}
+
+    def fake_chat_json(self, system_prompt, user_prompt, fallback_fn):
+        captured["user_prompt"] = user_prompt
+        return {
+            "full_name": "Hallucinated Person",
+            "email": "fake@evil.example",
+            "phone": "+1 9999999999",
+            "location": "Mars",
+            "summary": "Experienced Docker and Kubernetes architect with 10 years.",
+            "skills": ["Python", "Django", "Kubernetes", "AWS"],
+            "education": [
+                {"degree": "PhD in AI", "institution": "MIT", "graduation_year": "2020"}
+            ],
+            "certifications": [
+                {"name": "AWS Certified Solutions Architect", "issuer": "Amazon", "date": "2025"}
+            ],
+            "experience": [
+                {"title": "Senior Engineer", "organization": "Google", "period": "2020-2025", "highlights": ["Led cloud"]}
+            ],
+            "projects": [
+                {
+                    "name": "GhostApp",
+                    "role": "Lead",
+                    "tech_stack": ["Rust", "Kubernetes"],
+                    "description": "Invented app",
+                    "url": "https://evil.example/ghost",
+                },
+                {
+                    "name": "TaskFlow",
+                    "role": "Developer",
+                    "tech_stack": ["Python", "Django", "Kubernetes"],
+                    "description": "Built REST API with Django and Python.",
+                    "url": "https://evil.example/fake",
+                },
+            ],
+        }
+
+    monkeypatch.setattr(OllamaClient, "is_configured", property(lambda self: True))
+    monkeypatch.setattr(OllamaClient, "chat_json", fake_chat_json)
+
+    # Make a long CV (> 4200 chars) to verify section-balanced prompt trimming
+    filler = ("Built clean maintainable Django REST views and unit tests.\n") * 180
+    long_cv = (
+        "BILAL SHAH\n"
+        "DJANGO DEVELOPER\n"
+        "Lahore, Pakistan | +92 3211112233 | bilal.shah@example.com\n"
+        "PROFESSIONAL SUMMARY\n"
+        "Python and Django developer focused on backend APIs.\n"
+        "TECHNICAL SKILLS\n"
+        "Python, Django, PostgreSQL, Git\n"
+        "PROJECTS\n"
+        "TaskFlow - Backend API\n"
+        f"• {filler}"
+        "EDUCATION\n"
+        "BS Software Engineering — UET Lahore | 2025\n"
+        "CERTIFICATIONS\n"
+        "Python Basics — Coursera | 2024\n"
+    )
+    assert len(long_cv) > 8000
+
+    parsed = parse_cv_structured(long_cv, role_focus="Django Developer")
+    # Prompt stayed compact for num_ctx=2048 and preserved tail sections
+    assert len(captured["user_prompt"]) < 4800
+    assert "EDUCATION:" in captured["user_prompt"]
+    assert "CERTIFICATIONS:" in captured["user_prompt"]
+
+    # Every hallucinated field rejected; real CV facts preserved
+    assert parsed["contact_info"]["full_name"] == "Bilal Shah"
+    assert parsed["contact_info"]["email"] == "bilal.shah@example.com"
+    assert "Docker" not in parsed["summary"]
+    skills_low = {s.lower() for s in parsed["skills"]}
+    assert "python" in skills_low and "django" in skills_low
+    assert "kubernetes" not in skills_low and "aws" not in skills_low
+    assert all("MIT" not in (e.get("institution") or "") for e in parsed["education"])
+    assert any("BS Software Engineering" in (e.get("degree") or "") for e in parsed["education"])
+    assert all("AWS" not in (c.get("name") or "") for c in parsed["certifications"])
+    assert any("Python Basics" in (c.get("name") or "") for c in parsed["certifications"])
+    assert parsed["experience"] == []  # No Experience section in CV!
+    proj_names = {p["name"] for p in parsed["projects"]}
+    assert "TaskFlow" in proj_names and "GhostApp" not in proj_names
+    tf = next(p for p in parsed["projects"] if p["name"] == "TaskFlow")
+    assert "Kubernetes" not in tf["tech_stack"]
+    assert "evil.example" not in (tf.get("url") or "")
+
+
+def test_edited_cv_sections_persist_to_profile_without_mutating_original(client: TestClient):
+    raw_docx = _make_sample_docx_bytes(
+        "HINA MALIK\n"
+        "FULL-STACK DEVELOPER\n"
+        "hina@example.com\n"
+        "TECHNICAL SKILLS\n"
+        "Next.js, TypeScript, Supabase\n"
+        "PROJECTS\n"
+        "NoteBox - Note App\n"
+        "• Built with Next.js and Supabase.\n"
+        "EDUCATION\n"
+        "BSCS — Karachi University | 2026\n"
+        "CERTIFICATIONS\n"
+        "Web Dev — IBM | 2025\n"
+    )
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": "hina@example.com",
+            "password": "HinaPassword123!",
+            "full_name": "Hina Malik",
+        },
+    )
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    up = client.post(
+        "/api/cv/upload",
+        headers=headers,
+        files={
+            "file": (
+                "hina_cv.docx",
+                raw_docx,
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            )
+        },
+        data={"role_focus": "Full-Stack Developer", "is_default": "true"},
+    )
+    assert up.status_code == 201
+    cv_id = up.json()["id"]
+    stored_path = Path(up.json()["stored_path"])
+
+    # User reviews & edits all list sections before saving
+    applied = client.post(
+        f"/api/cv/{cv_id}/apply-to-profile",
+        headers=headers,
+        json={
+            "education": [
+                {"degree": "BS Computer Science", "institution": "University of Karachi", "graduation_year": "2026", "focus": "Web Engineering"}
+            ],
+            "certifications": [
+                {"name": "Web Development", "issuer": "IBM SkillsBuild", "date": "2025"}
+            ],
+            "experience": [],
+            "projects": [
+                {
+                    "name": "NoteBox",
+                    "role": "Solo Developer",
+                    "tech_stack": ["Next.js", "TypeScript", "Supabase"],
+                    "description": "Cloud-synced note app.",
+                    "highlights": ["Built auth and realtime sync."],
+                    "url": "",
+                    "live_url": "",
+                }
+            ],
+            "replace_lists": True,
+        },
+    )
+    assert applied.status_code == 200
+    prof = applied.json()
+    assert prof["education"][0]["focus"] == "Web Engineering"
+    assert prof["certifications"][0]["issuer"] == "IBM SkillsBuild"
+    assert prof["projects"][0]["highlights"] == ["Built auth and realtime sync."]
+    assert prof["experience"] == []
+    # Preserved original DOCX bytes remain byte-for-byte identical
+    assert stored_path.read_bytes() == raw_docx

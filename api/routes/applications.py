@@ -89,6 +89,8 @@ def preview_custom_cv(
         db=db,
         job_id=payload.job_id,
         preferred_cv_id=payload.preferred_cv_id,
+        role_category=payload.role_category,
+        regenerate=payload.regenerate,
         screening_questions=payload.screening_questions,
         user_id=current_user.id,
     )
@@ -119,9 +121,13 @@ def prepare_application(
             job_id=payload.job_id,
             screening_questions=payload.screening_questions,
             preferred_cv_id=payload.preferred_cv_id,
+            role_category=payload.role_category,
             submission_method=payload.submission_method,
             notes=payload.notes,
             user_id=current_user.id,
+            customized_cv_markdown=payload.customized_cv_markdown,
+            cover_letter=payload.cover_letter,
+            application_answers=payload.application_answers,
         )
     except DuplicateApplicationError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
