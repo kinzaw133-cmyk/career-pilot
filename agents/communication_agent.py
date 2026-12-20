@@ -391,8 +391,13 @@ def process_recruiter_message(
             "cv_portfolio_request",
         }
         ai_cat = str(ai_res.get("classification") or "").strip().lower()
-        if ai_cat not in allowed_cats or (
-            base["classification"] != "recruiter_inquiry" and ai_cat != base["classification"]
+        if (
+            ai_cat not in allowed_cats
+            or (base["classification"] != "recruiter_inquiry" and ai_cat != base["classification"])
+            or (
+                base["classification"] == "recruiter_inquiry"
+                and ai_cat in {"application_confirmation", "rejection"}
+            )
         ):
             classification = base["classification"]
         else:
