@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
+import { normalizeGithubUsername } from "@/lib/api";
 
 export default function RegisterPage() {
   const { register } = useAuth();
@@ -49,7 +50,7 @@ export default function RegisterPage() {
         experience_years: Number(experienceYears) || 0,
         desired_roles: roles,
         skills,
-        github_username: githubUsername,
+        github_username: normalizeGithubUsername(githubUsername),
         portfolio_url: portfolioUrl,
         linkedin_url: linkedinUrl,
       });
@@ -74,7 +75,21 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        {error && <div className="alert alert-error">{error}</div>}
+        {error && (
+          <div className="alert alert-error">
+            <div>{error}</div>
+            {error.toLowerCase().includes("already registered") && (
+              <div style={{ marginTop: 8 }}>
+                <Link
+                  href="/login"
+                  style={{ color: "inherit", fontWeight: 700, textDecoration: "underline" }}
+                >
+                  Already registered? Sign in here &rarr;
+                </Link>
+              </div>
+            )}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           <div className="form-grid">

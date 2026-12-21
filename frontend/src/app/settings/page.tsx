@@ -8,7 +8,7 @@ import {
   type EditableRecord,
 } from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, normalizeGithubUsername } from "@/lib/api";
 import type { AutomationRule, GoogleOAuthStatus } from "@/lib/types";
 
 function SettingsContent() {
@@ -122,14 +122,16 @@ function SettingsContent() {
           (ex) => String(ex.title || "").trim() || String(ex.organization || "").trim()
         ),
         projects: projectsList.filter((p) => String(p.name || "").trim()),
-        github_username: githubUsername,
+        github_username: normalizeGithubUsername(githubUsername),
         portfolio_url: portfolioUrl,
         summary,
         links: {
           ...(profile?.links || {}),
           linkedin: linkedinUrl,
           portfolio: portfolioUrl,
-          github: githubUsername ? `https://github.com/${githubUsername}` : "",
+          github: normalizeGithubUsername(githubUsername)
+            ? `https://github.com/${normalizeGithubUsername(githubUsername)}`
+            : "",
         },
         onboarding_completed: true,
       });

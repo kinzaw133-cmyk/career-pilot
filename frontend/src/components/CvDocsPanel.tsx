@@ -7,7 +7,7 @@ import {
   type EditableRecord,
 } from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
-import { api, downloadProtectedFile } from "@/lib/api";
+import { api, downloadProtectedFile, normalizeGithubUsername } from "@/lib/api";
 import type { CVDocument, CVExtractedProfile, GitHubRepo, ProfileData } from "@/lib/types";
 
 interface CvDocsPanelProps {
@@ -121,12 +121,14 @@ export function CvDocsPanel({
         email: revEmail,
         phone: revPhone,
         location: revLocation,
-        github_username: revGithub,
+        github_username: normalizeGithubUsername(revGithub),
         portfolio_url: revPortfolio,
         links: {
           ...(reviewCv.links || {}),
           linkedin: revLinkedin,
-          github: revGithub ? `https://github.com/${revGithub}` : "",
+          github: normalizeGithubUsername(revGithub)
+            ? `https://github.com/${normalizeGithubUsername(revGithub)}`
+            : "",
           portfolio: revPortfolio,
         },
         summary: revSummary,
@@ -173,10 +175,11 @@ export function CvDocsPanel({
   const handleSyncGitHub = async () => {
     setBusy(true);
     try {
-      const res = await api.syncGitHub(ghUser || undefined);
+      const targetGh = normalizeGithubUsername(ghUser);
+      const res = await api.syncGitHub(targetGh || undefined);
       await onRefresh();
       if (res.synced_from_github) {
-        onNotice(`Synced ${res.upserted_count} GitHub repositories for ${ghUser || profile?.github_username}.`);
+        onNotice(`Synced ${res.upserted_count} GitHub repositories for ${targetGh || profile?.github_username}.`);
       } else {
         onError(res.error || "GitHub sync unavailable.");
       }

@@ -8,7 +8,7 @@ import {
   type EditableRecord,
 } from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, normalizeGithubUsername } from "@/lib/api";
 
 export default function OnboardingPage() {
   const { user, profile, loading, setProfile } = useAuth();
@@ -164,6 +164,7 @@ export default function OnboardingPage() {
         if (nextProjects.length === 0 && ext.projects?.length) nextProjects = ext.projects;
       }
 
+      const cleanGithub = normalizeGithubUsername(nextGithub);
       const updated = await api.completeOnboarding({
         full_name: nextFullName,
         profession: nextProfession,
@@ -180,12 +181,12 @@ export default function OnboardingPage() {
         certifications: nextCerts,
         experience: nextExp,
         projects: nextProjects,
-        github_username: nextGithub,
+        github_username: cleanGithub,
         portfolio_url: nextPortfolio,
         links: {
           ...(profile?.links || {}),
           linkedin: nextLinkedin,
-          github: nextGithub ? `https://github.com/${nextGithub}` : "",
+          github: cleanGithub ? `https://github.com/${cleanGithub}` : "",
           portfolio: nextPortfolio,
         },
         preferences: {
@@ -196,9 +197,9 @@ export default function OnboardingPage() {
       });
       setProfile(updated);
 
-      if (nextGithub) {
+      if (cleanGithub) {
         try {
-          await api.syncGitHub(nextGithub);
+          await api.syncGitHub(cleanGithub);
         } catch {
           // Non-blocking if offline
         }

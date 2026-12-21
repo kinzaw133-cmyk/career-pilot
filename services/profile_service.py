@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from database.models import Profile, User
 from database.session import _load_default_profile_data, seed_defaults
+from integrations.github_client import normalize_github_username
 from services.audit_service import log_activity
 
 
@@ -126,6 +127,13 @@ def update_profile(
     changed = []
     for key, value in updates.items():
         if key in editable_fields and value is not None:
+            if key == "github_username":
+                value = normalize_github_username(str(value))
+            elif key == "links" and isinstance(value, dict):
+                value = dict(value)
+                if value.get("github"):
+                    gh_clean = normalize_github_username(str(value["github"]))
+                    value["github"] = f"https://github.com/{gh_clean}" if gh_clean else ""
             setattr(profile, key, value)
             changed.append(key)
 

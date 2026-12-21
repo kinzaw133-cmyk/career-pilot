@@ -17,7 +17,47 @@ import type {
 } from "./types";
 
 const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+  process.env.NEXT_PUBLIC_USE_API_PROXY === "true"
+    ? ""
+    : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+
+export function normalizeGithubUsername(raw: string): string {
+  let val = (raw || "").trim();
+  if (!val) return "";
+  val = val.split(/[?#]/, 1)[0].trim().replace(/\/+$/, "");
+  const lower = val.toLowerCase();
+  const marker = "github.com/";
+  const idx = lower.indexOf(marker);
+  if (idx !== -1) {
+    val = val.slice(idx + marker.length).replace(/^\/+/, "");
+  }
+  if (val.includes("/")) {
+    val = val.split("/", 1)[0].trim();
+  }
+  return val.replace(/^@+/, "").trim();
+}
+
+async function performFetch(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    const target =
+      API_BASE || (typeof window !== "undefined" ? window.location.origin : "same-origin");
+    const host = typeof window !== "undefined" ? window.location.hostname : "";
+    const isRemoteFrontend = host !== "" && host !== "localhost" && host !== "127.0.0.1";
+    const targetsLocalhost =
+      target.includes("127.0.0.1") || target.includes("localhost");
+
+    if (isRemoteFrontend && targetsLocalhost) {
+      throw new Error(
+        `Cannot reach CareerPilot backend at ${target}. Make sure the local FastAPI server is running (python main.py) with local network permission enabled in your browser, OR deploy your FastAPI backend and set NEXT_PUBLIC_API_URL in Vercel Environment Variables.`
+      );
+    }
+    throw new Error(
+      `Cannot connect to CareerPilot backend at ${target}. Make sure the FastAPI server is running (python main.py).`
+    );
+  }
+}
 
 const TOKEN_STORAGE_KEY = "careerpilot_jwt_token";
 
@@ -51,7 +91,7 @@ async function apiRequest<T>(
     }
   }
 
-  const resp = await fetch(`${API_BASE}${path}`, {
+  const resp = await performFetch(`${API_BASE}${path}`, {
     ...options,
     headers,
   });
@@ -77,7 +117,7 @@ async function apiRequest<T>(
 
 export async function downloadProtectedFile(path: string, fallbackName: string): Promise<void> {
   const token = getStoredToken();
-  const resp = await fetch(`${API_BASE}${path}`, {
+  const resp = await performFetch(`${API_BASE}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!resp.ok) {

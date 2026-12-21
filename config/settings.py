@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     host: str = "127.0.0.1"
     port: int = 8000
     frontend_url: str = "http://localhost:3000"
+    cors_origins: str = ""
+    cors_origin_regex: str = r"^https://career-pilot[a-z0-9-]*\.vercel\.app$"
     log_level: str = "INFO"
     log_file: str = "logs/careerpilot.log"
 
@@ -121,6 +123,21 @@ class Settings(BaseSettings):
             for s in self.default_discovery_sources.split(",")
             if s.strip()
         ]
+
+    @property
+    def cors_allowed_origins(self) -> List[str]:
+        base = {
+            "http://localhost:8000",
+            "http://127.0.0.1:8000",
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+        }
+        for raw in (self.frontend_url, self.cors_origins):
+            for item in str(raw or "").split(","):
+                cleaned = item.strip().rstrip("/")
+                if cleaned:
+                    base.add(cleaned)
+        return sorted(base)
 
     @property
     def is_postgres(self) -> bool:

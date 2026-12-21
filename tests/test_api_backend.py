@@ -157,3 +157,45 @@ def test_messages_interviews_and_rules_endpoints(client: TestClient):
     )
     assert iv_res.status_code == 201
     assert iv_res.json()["status"] == "scheduled"
+
+
+def test_vercel_cors_and_private_network_access_headers(client: TestClient):
+    preflight = client.options(
+        "/api/auth/register",
+        headers={
+            "Origin": "https://career-pilot6.vercel.app",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "https://career-pilot6.vercel.app"
+    assert preflight.headers.get("access-control-allow-private-network") == "true"
+
+    blocked = client.options(
+        "/api/auth/register",
+        headers={
+            "Origin": "https://untrusted-origin.example.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Private-Network": "true",
+        },
+    )
+    assert blocked.status_code == 400
+    assert "access-control-allow-origin" not in blocked.headers
+
+
+def test_register_normalizes_github_url_to_username(client: TestClient):
+    res = client.post(
+        "/api/auth/register",
+        json={
+            "email": "new.dev.github@example.com",
+            "password": "StrongPassword123!",
+            "full_name": "Sara Khan",
+            "profession": "Full-Stack Developer",
+            "github_username": "https://github.com/kinzaw133-cmyk/",
+            "portfolio_url": "https://kinzanoor-portfoli.vercel.app/",
+        },
+    )
+    assert res.status_code == 201
+    assert res.json()["profile"]["github_username"] == "kinzaw133-cmyk"

@@ -11,12 +11,27 @@ from config.settings import get_settings
 logger = logging.getLogger("careerpilot.integrations.github")
 
 
+def normalize_github_username(raw: Optional[str]) -> str:
+    """Extract clean GitHub username from a handle, @handle, or profile URL."""
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    val = val.split("?", 1)[0].split("#", 1)[0].strip().rstrip("/")
+    low = val.lower()
+    if "github.com/" in low:
+        idx = low.index("github.com/") + len("github.com/")
+        val = val[idx:].strip("/")
+    if "/" in val:
+        val = val.split("/", 1)[0].strip()
+    return val.lstrip("@").strip()
+
+
 class GitHubClient:
     """Client for GitHub REST API v3 public repository retrieval."""
 
     def __init__(self, username: Optional[str] = None, token: Optional[str] = None):
         settings = get_settings()
-        self.username = (username or settings.github_username or "").strip()
+        self.username = normalize_github_username(username or settings.github_username)
         self.token = (token if token is not None else settings.github_token or "").strip()
 
     def _headers(self) -> Dict[str, str]:
@@ -32,7 +47,7 @@ class GitHubClient:
         self, username: Optional[str] = None, per_page: int = 50
     ) -> Dict[str, Any]:
         """Fetch public repositories for the configured GitHub user."""
-        target_user = (username or self.username).strip()
+        target_user = normalize_github_username(username or self.username)
         if not target_user:
             return {
                 "ok": False,
