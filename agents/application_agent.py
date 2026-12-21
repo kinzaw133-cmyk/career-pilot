@@ -359,6 +359,10 @@ def _generate_tailored_bundle(
         if cover_cand and verify_grounded_content(
             cover_cand, profile, missing_skills=missing
         )["grounded"]:
+            if not cover_cand.lower().startswith("dear "):
+                cover_cand = f"Dear {job.company} Hiring Team,\n\n{cover_cand}"
+            if profile.full_name and profile.full_name.lower() not in cover_cand.lower():
+                cover_cand = f"{cover_cand}\n\nSincerely,\n{profile.full_name}"
             cover = cover_cand
         else:
             cover = base["cover_letter"]

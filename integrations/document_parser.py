@@ -938,11 +938,16 @@ def _ground_experience_entries(
     heuristic_entries: List[Dict[str, Any]],
     text_lower: str,
     section_label: str,
+    section_text: Optional[str] = None,
+    project_names: Optional[List[str]] = None,
 ) -> List[Dict[str, Any]]:
     # If CV has no Experience/Leadership/Internship section at all, never let LLM invent one
     if not heuristic_entries and not section_label:
         return []
 
+    # Scope verification strictly to the CV's experience/leadership section so PROJECTS entries cannot leak here
+    scope_lower = (section_text or "").strip().lower() or text_lower
+    proj_name_keys = {_normalize_ws(n) for n in (project_names or []) if n}
     grounded: List[Dict[str, Any]] = []
     if isinstance(llm_raw, list):
         for item in llm_raw:
@@ -953,19 +958,22 @@ def _ground_experience_entries(
             )
             title = str(entry.get("title") or "").strip()
             org = str(entry.get("organization") or "").strip()
-            if (title and _is_text_grounded(title, text_lower)) or (
-                org and _is_text_grounded(org, text_lower)
+            if proj_name_keys and (
+                _normalize_ws(org) in proj_name_keys or _normalize_ws(title) in proj_name_keys
             ):
-                safe_org = org if (not org or _is_text_grounded(org, text_lower)) else ""
+                continue
+            safe_title = title if (title and _is_text_grounded(title, scope_lower)) else ""
+            safe_org = org if (org and _is_text_grounded(org, scope_lower)) else ""
+            if safe_title or safe_org:
                 highlights = [
                     str(h).strip()
                     for h in (entry.get("highlights") or [])
-                    if str(h).strip() and _is_text_grounded(str(h), text_lower, min_overlap=0.6)
+                    if str(h).strip() and _is_text_grounded(str(h), scope_lower, min_overlap=0.6)
                 ]
-                exp_type = _classify_experience_type(section_label, title, safe_org)
+                exp_type = _classify_experience_type(section_label, safe_title or title, safe_org)
                 grounded.append(
                     {
-                        "title": title,
+                        "title": safe_title or title,
                         "organization": safe_org,
                         "period": str(entry.get("period") or "").strip(),
                         "type": exp_type,
@@ -1133,17 +1141,19 @@ def parse_cv_structured(
     certifications = _ground_certification_entries(
         parsed.get("certifications"), heuristic["certifications"], text_lower
     )
-    experience = _ground_experience_entries(
-        parsed.get("experience"),
-        heuristic["experience"],
-        text_lower,
-        section_label=labels.get("experience", ""),
-    )
     projects = _ground_project_entries(
         parsed.get("projects"),
         heuristic["projects"],
         text_lower,
         allowed_urls=list(embedded_urls or []),
+    )
+    experience = _ground_experience_entries(
+        parsed.get("experience"),
+        heuristic["experience"],
+        text_lower,
+        section_label=labels.get("experience", ""),
+        section_text="\n".join(sections.get("experience", [])),
+        project_names=[str(p.get("name") or "") for p in projects],
     )
 
     # Merge heuristic + LLM skills without alias duplicates (keeping only skills grounded in CV text)
