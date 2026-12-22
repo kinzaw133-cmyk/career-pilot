@@ -25,9 +25,29 @@ export function InboxPanel({
   const [senderEmail, setSenderEmail] = useState("");
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
+  const [categoryTab, setCategoryTab] = useState<string>("all");
   const [busy, setBusy] = useState(false);
 
   const unreadCount = notifications.filter((n) => !n.is_read).length;
+
+  const CATEGORY_TABS = [
+    { id: "all", label: "All" },
+    { id: "interview_invite", label: "Interviews" },
+    { id: "recruiter_inquiry", label: "Recruiter Messages" },
+    { id: "application_confirmation", label: "Application Updates" },
+    { id: "technical_assessment", label: "Assessments" },
+    { id: "rejection", label: "Rejections" },
+    { id: "job_offer", label: "Offers" },
+    { id: "follow_up_needed", label: "Follow-ups" },
+  ];
+
+  const filteredMessages = messages.filter((msg) => {
+    if (categoryTab === "all") return true;
+    if (categoryTab === "recruiter_inquiry") {
+      return msg.classification === "recruiter_inquiry" || msg.classification === "cv_portfolio_request";
+    }
+    return msg.classification === categoryTab;
+  });
 
   const handleSync = async () => {
     setBusy(true);
@@ -120,9 +140,9 @@ export function InboxPanel({
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Email Intelligence &amp; Recruiter Inbox</h2>
-            <p className="muted" style={{ margin: "2px 0 0" }}>
-              AI detects interviews, offers, assessments, &amp; CV requests and drafts human-approved replies
+            <h2 className="card-title">AI Career Assistant &amp; Recruiter Inbox</h2>
+            <p className="muted" style={{ margin: "3px 0 0" }}>
+              AI detects interviews, offers, assessments, &amp; CV requests and drafts human-approved replies.
             </p>
           </div>
           <div className="row-actions">
@@ -162,14 +182,38 @@ export function InboxPanel({
         )}
       </div>
 
-      {messages.length === 0 ? (
-        <div className="card">
+      <div className="tab-strip">
+        {CATEGORY_TABS.map((ct) => {
+          const count =
+            ct.id === "all"
+              ? messages.length
+              : messages.filter((m) =>
+                  ct.id === "recruiter_inquiry"
+                    ? m.classification === "recruiter_inquiry" || m.classification === "cv_portfolio_request"
+                    : m.classification === ct.id
+                ).length;
+          return (
+            <button
+              key={ct.id}
+              type="button"
+              className={`tab-chip ${categoryTab === ct.id ? "active" : ""}`}
+              onClick={() => setCategoryTab(ct.id)}
+            >
+              {ct.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {filteredMessages.length === 0 ? (
+        <div className="card empty-state">
+          <strong>No emails in this category</strong>
           <p className="muted" style={{ margin: 0 }}>
-            No recruiter emails yet. Connect Gmail in Settings or click &ldquo;Analyze New Email&rdquo; to test AI reply drafting.
+            Connect Gmail in Settings or click &ldquo;Analyze New Email&rdquo; to test AI classification and reply drafting.
           </p>
         </div>
       ) : (
-        messages.map((msg) => {
+        filteredMessages.map((msg) => {
           const draftValue = replyEdits[msg.id] ?? msg.draft_reply;
           return (
             <div key={msg.id} className="card">
@@ -199,7 +243,7 @@ export function InboxPanel({
                 </div>
               </div>
 
-              <p style={{ whiteSpace: "pre-wrap", background: "var(--surface-alt)", padding: 12, borderRadius: 10, fontSize: 13.5 }}>
+              <p style={{ whiteSpace: "pre-wrap", background: "var(--surface-alt)", border: "1px solid var(--border)", padding: 14, borderRadius: 10, fontSize: 13.5 }}>
                 {msg.body}
               </p>
 

@@ -186,7 +186,20 @@ def seed_user_automation_rules(db: Session, user_id: int) -> None:
             "min_compatibility_score": 60.0,
             "max_daily_actions": 50,
             "allowed_sources": ["sample", "remotive", "arbeitnow"],
-            "config": {"respect_robots": True},
+            "config": {
+                "respect_robots": True,
+                "remote_only": True,
+                "filter_entry_levels": True,
+                "preferred_roles": [
+                    "Junior Full-Stack Developer",
+                    "Full-Stack Developer",
+                    "Frontend Developer",
+                    "Python Developer",
+                    "Django Developer",
+                    "Software Engineer Intern",
+                    "AI Application Developer",
+                ],
+            },
         },
         {
             "rule_name": "auto_prepare_applications",
@@ -206,7 +219,11 @@ def seed_user_automation_rules(db: Session, user_id: int) -> None:
             "min_compatibility_score": 90.0,
             "max_daily_actions": 0,
             "allowed_sources": [],
-            "config": {"never_bypass_captcha": True, "block_outdated_cv": True},
+            "config": {
+                "never_bypass_captcha": True,
+                "block_outdated_cv": True,
+                "approval_mode": "approval",
+            },
         },
         {
             "rule_name": "auto_send_messages",
@@ -229,6 +246,7 @@ def seed_user_automation_rules(db: Session, user_id: int) -> None:
             "config": {
                 "allowed_classifications": ["application_confirmation"],
                 "never_auto_send_sensitive": True,
+                "email_mode": "approve_before_sending",
             },
         },
     ]

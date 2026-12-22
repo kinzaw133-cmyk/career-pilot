@@ -111,6 +111,41 @@ def create_interview_endpoint(
     return InterviewResponse.model_validate(interview)
 
 
+@router.get("/prep/{job_id}")
+def get_interview_prep_endpoint(
+    job_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Build grounded technical & behavioral interview prep kit + progress for a job."""
+    from agents.interview_intelligence_agent import build_interview_prep_kit
+
+    res = build_interview_prep_kit(db=db, job_id=job_id, user_id=current_user.id)
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Job not found."))
+    return res
+
+
+@router.post("/prep/{job_id}/evaluate")
+def evaluate_mock_interview_endpoint(
+    job_id: int,
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Evaluate a mock interview practice answer with grounded feedback and persist progress."""
+    from agents.interview_intelligence_agent import evaluate_mock_answer
+
+    return evaluate_mock_answer(
+        db=db,
+        job_id=job_id,
+        question_id=str(payload.get("question_id") or "custom"),
+        question=str(payload.get("question") or ""),
+        user_answer=str(payload.get("user_answer") or ""),
+        user_id=current_user.id,
+    )
+
+
 @router.patch("/{interview_id}", response_model=InterviewResponse)
 def patch_interview(
     interview_id: int,

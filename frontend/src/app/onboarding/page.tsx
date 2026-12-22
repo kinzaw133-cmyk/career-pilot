@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ProfileSectionsEditor,
@@ -225,20 +226,25 @@ export default function OnboardingPage() {
   return (
     <div className="auth-shell">
       <div className="auth-card wide">
-        <div className="brand-row">
-          <div className="brand-badge">CP</div>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 22 }}>One-Time CV Upload &amp; Reusable Profile</h1>
-            <p className="muted" style={{ margin: 0 }}>
-              Upload your CV once, review extracted facts, and CareerPilot tailors every future job CV without re-uploading
-            </p>
+        <div className="brand-row" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 12 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div className="brand-badge">CP</div>
+            <div>
+              <h1 style={{ fontSize: 21, fontWeight: 800 }}>My Profile &amp; One-Time CV Setup</h1>
+              <p className="muted" style={{ margin: "2px 0 0" }}>
+                Upload your CV once, review extracted facts, and keep every tailored PDF grounded.
+              </p>
+            </div>
           </div>
+          <Link href="/dashboard" className="btn btn-secondary btn-sm">
+            Back to Dashboard
+          </Link>
         </div>
 
         {error && <div className="alert alert-error">{error}</div>}
         {message && <div className="alert alert-success">{message}</div>}
 
-        <div className="card" style={{ background: "var(--surface-alt)", marginBottom: 16 }}>
+        <div className="card" style={{ background: "var(--surface-alt)", marginBottom: 18, boxShadow: "none" }}>
           <div className="card-header">
             <strong>Step 1 (Optional): Upload Your CV to Auto-Fill for Review</strong>
             {uploadedCvId && <span className="pill pill-green">CV #{uploadedCvId} Saved</span>}

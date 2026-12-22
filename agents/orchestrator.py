@@ -246,9 +246,30 @@ def run_careerpilot_workflow(
     )
     db.commit()
 
-    final_state = _compiled_graph.invoke(
-        initial_state, config={"configurable": {"db": db, "user_id": uid}}
-    )
+    last_exc: Optional[Exception] = None
+    final_state: Dict[str, Any] = {}
+    for attempt in range(1, 3):
+        try:
+            final_state = _compiled_graph.invoke(
+                initial_state, config={"configurable": {"db": db, "user_id": uid}}
+            )
+            last_exc = None
+            break
+        except Exception as exc:
+            last_exc = exc
+            db.rollback()
+            log_activity(
+                db,
+                agent_name="LangGraphOrchestrator",
+                action="workflow_retry" if attempt == 1 else "workflow_failed",
+                status="warning" if attempt == 1 else "error",
+                summary=f"Workflow '{workflow}' ({run_id}) attempt {attempt} failed: {exc}",
+                workflow_run_id=run_id,
+                user_id=uid,
+            )
+            db.commit()
+    if last_exc is not None:
+        raise last_exc
 
     log_activity(
         db,

@@ -341,3 +341,118 @@ def get_application_communications(
         "interviews": [InterviewResponse.model_validate(i) for i in history["interviews"]],
         "followups": [FollowUpResponse.model_validate(f) for f in history["followups"]],
     }
+
+
+@router.post("/auto-apply/{job_id}")
+def auto_apply_single_job(
+    job_id: int,
+    open_browser_preview: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Run the safe Auto-Apply Agent for a single job according to user's mode & rules."""
+    detail = get_job_detail(db, job_id, user_id=current_user.id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Job #{job_id} not found.")
+
+    from agents.auto_apply_agent import run_auto_apply_for_job
+
+    return run_auto_apply_for_job(
+        db=db,
+        job_id=job_id,
+        user_id=current_user.id,
+        open_browser_preview=open_browser_preview,
+    )
+
+
+@router.get("/answers/bank")
+def list_answer_bank(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict:
+    """Return user's reusable application answer bank."""
+    from agents.application_answer_agent import get_answer_bank
+
+    return {"items": get_answer_bank(db, user_id=current_user.id)}
+
+
+@router.post("/answers/bank")
+def upsert_answer_bank_item(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Save or update a reusable answer in the user's answer bank."""
+    from agents.application_answer_agent import save_answer_bank_entry
+
+    question = str(payload.get("question") or "").strip()
+    answer = str(payload.get("answer") or "").strip()
+    if not question or not answer:
+        raise HTTPException(status_code=400, detail="Both question and answer are required.")
+    return save_answer_bank_entry(
+        db,
+        question=question,
+        answer=answer,
+        category=payload.get("category"),
+        user_id=current_user.id,
+    )
+
+
+@router.post("/answers/generate")
+def generate_answers_endpoint(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Generate personalized, grounded answers from profile + reusable answer bank."""
+    from agents.application_answer_agent import generate_application_answers
+
+    questions = payload.get("questions") or []
+    if not isinstance(questions, list) or not questions:
+        raise HTTPException(status_code=400, detail="Provide a non-empty list of questions.")
+    return generate_application_answers(
+        db=db,
+        questions=[str(q) for q in questions],
+        job_id=payload.get("job_id"),
+        use_answer_bank=bool(payload.get("use_answer_bank", True)),
+        user_id=current_user.id,
+    )
+
+
+@router.delete("/data/purge")
+def purge_user_application_data(
+    confirm: bool = Query(default=False),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Explicit user privacy control: delete stored applications, messages, interviews, and follow-ups."""
+    if not confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="Pass confirm=true to permanently delete stored application data.",
+        )
+    from database.models import (
+        Application,
+        EmailNotification,
+        FollowUp,
+        Interview,
+        RecruiterMessage,
+    )
+    from services.audit_service import log_activity
+
+    uid = current_user.id
+    deleted = {
+        "notifications": db.query(EmailNotification).filter(EmailNotification.user_id == uid).delete(),
+        "messages": db.query(RecruiterMessage).filter(RecruiterMessage.user_id == uid).delete(),
+        "followups": db.query(FollowUp).filter(FollowUp.user_id == uid).delete(),
+        "interviews": db.query(Interview).filter(Interview.user_id == uid).delete(),
+        "applications": db.query(Application).filter(Application.user_id == uid).delete(),
+    }
+    log_activity(
+        db,
+        agent_name="PrivacyControl",
+        action="purge_application_data",
+        summary=f"User deleted stored application history: {deleted}",
+        user_id=uid,
+    )
+    db.commit()
+    return {"purged": True, "deleted_counts": deleted}

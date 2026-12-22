@@ -406,7 +406,7 @@ def update_application_status(
     app.status = status
     if notes is not None:
         app.notes = notes
-    if status in ("interviewing", "offer", "rejected"):
+    if status in ("interviewing", "assessment", "offer", "rejected"):
         app.last_contact_at = datetime.now(timezone.utc)
 
     log_activity(

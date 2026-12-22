@@ -412,7 +412,7 @@ class ApplicationSubmitRequest(BaseModel):
 class ApplicationStatusUpdateRequest(BaseModel):
     status: str = Field(
         ...,
-        pattern="^(draft|pending_approval|approved|submitted|interviewing|offer|rejected|withdrawn)$",
+        pattern="^(discovered|matched|ready_to_apply|draft|pending_approval|approved|submitted|interviewing|assessment|offer|rejected|withdrawn)$",
     )
     notes: Optional[str] = None
 
@@ -625,6 +625,7 @@ class AutomationRuleUpdateRequest(BaseModel):
     min_compatibility_score: Optional[float] = Field(default=None, ge=0, le=100)
     max_daily_actions: Optional[int] = Field(default=None, ge=0, le=100)
     allowed_sources: Optional[List[str]] = None
+    config: Optional[Dict[str, Any]] = None
 
 
 class AutomationRuleResponse(BaseModel):

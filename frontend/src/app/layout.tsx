@@ -3,9 +3,9 @@ import { AuthProvider } from "@/context/AuthContext";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CareerPilot AI — Personalized AI Career Management SaaS",
+  title: "CareerPilot AI — Your Personal AI Career Operating System",
   description:
-    "Multi-user AI job discovery, CV customization, PDF export, and recruiter email & interview intelligence.",
+    "Personalized AI job discovery, verified match analysis, role-specific ATS resume tailoring, cover letters, recruiter email intelligence, and interview preparation.",
 };
 
 export default function RootLayout({

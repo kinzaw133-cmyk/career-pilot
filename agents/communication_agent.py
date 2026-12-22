@@ -469,22 +469,70 @@ def process_recruiter_message(
             user_id=uid,
         )
 
+    # Reliably synchronize application status from linked recruiter emails
+    status_map = {
+        "interview_invite": "interviewing",
+        "technical_assessment": "assessment",
+        "rejection": "rejected",
+        "job_offer": "offer",
+    }
+    target_status = status_map.get(classification)
+    if linked_app and target_status and linked_app.status != target_status:
+        # Never regress an offer or accepted state due to an older/ambiguous email
+        if not (linked_app.status == "offer" and target_status != "offer"):
+            from services.application_service import update_application_status
+
+            update_application_status(
+                db,
+                application_id=linked_app.id,
+                status=target_status,
+                notes=f"Auto-updated from recruiter email #{msg.id} ({classification}).",
+                user_id=uid,
+            )
+
     if updated and is_routine and updated.status != "sent":
+        from database.models import AutomationRule
+
         settings = get_settings()
+        email_rule = (
+            db.query(AutomationRule)
+            .filter(
+                AutomationRule.user_id == uid,
+                AutomationRule.rule_name == "auto_reply_routine_emails",
+            )
+            .first()
+        )
+        email_mode = str((email_rule.config or {}).get("email_mode") or "approve_before_sending").lower() if email_rule else "approve_before_sending"
         permitted, _ = is_auto_action_permitted(
             db, "auto_reply_routine_emails", source="gmail", user_id=uid
         )
-        if settings.email_auto_send_routine or permitted:
-            try:
-                updated = approve_and_send_reply(
+        if email_mode != "draft_only" and (
+            settings.email_auto_send_routine or (email_mode == "controlled_auto_send" and permitted)
+        ):
+            if not gmail.is_configured:
+                log_activity(
                     db,
-                    message_id=updated.id,
-                    send_callback=gmail.send_reply if gmail.is_configured else None,
-                    auto_triggered=True,
+                    agent_name="CommunicationAgent",
+                    action="auto_send_skipped_unconnected_gmail",
+                    status="warning",
+                    entity_type="message",
+                    entity_id=updated.id,
+                    summary="Skipped auto-send because Gmail OAuth is not connected; reply kept as draft.",
+                    workflow_run_id=workflow_run_id,
                     user_id=uid,
                 )
-            except SafetyPolicyError as exc:
-                logger.info("Controlled auto-send skipped for message #%s: %s", updated.id, exc)
+                db.commit()
+            else:
+                try:
+                    updated = approve_and_send_reply(
+                        db,
+                        message_id=updated.id,
+                        send_callback=gmail.send_reply,
+                        auto_triggered=True,
+                        user_id=uid,
+                    )
+                except SafetyPolicyError as exc:
+                    logger.info("Controlled auto-send skipped for message #%s: %s", updated.id, exc)
 
     return updated
 

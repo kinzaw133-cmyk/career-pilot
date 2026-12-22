@@ -427,12 +427,15 @@ def is_auto_action_permitted(
     rule = rule_q.first()
 
     if rule_name == "auto_submit_applications" and settings.require_application_approval:
-        if not (
+        cfg_mode = str((rule.config or {}).get("approval_mode") or "").lower() if rule else ""
+        explicit_auto = bool(
             rule
             and rule.enabled
             and not rule.require_approval
-            and settings.auto_apply_max_per_day > 0
-        ):
+            and rule.max_daily_actions > 0
+            and (cfg_mode == "auto" or settings.auto_apply_max_per_day > 0)
+        )
+        if not explicit_auto:
             return False, "Human approval required before submitting applications."
 
     if rule_name == "auto_send_messages" and settings.require_message_approval:

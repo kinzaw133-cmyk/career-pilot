@@ -167,3 +167,44 @@ def analyze_single_job(
 
     analysis = run_analysis(db=db, job_id=job_id, user_id=current_user.id)
     return JobAnalysisResponse.model_validate(analysis)
+
+
+@router.get("/{job_id}/eligibility")
+def check_job_eligibility_endpoint(
+    job_id: int,
+    applicant_country: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Evaluate Pakistan/worldwide remote/work-auth/experience eligibility strictly."""
+    from agents.job_eligibility_agent import evaluate_job_eligibility
+
+    res = evaluate_job_eligibility(
+        db, job_id=job_id, user_id=current_user.id, applicant_country=applicant_country
+    )
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Job not found."))
+    return res
+
+
+@router.post("/{job_id}/research")
+def research_job_company_endpoint(
+    job_id: int,
+    website_url: Optional[str] = Query(default=None),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Retrieve strictly verified public company details for a job."""
+    detail = get_job_detail(db, job_id, user_id=current_user.id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail=f"Job #{job_id} not found.")
+    from agents.company_research_agent import research_company
+
+    job = detail["job"]
+    return research_company(
+        db=db,
+        company_name=job.company,
+        website_url=website_url,
+        job_id=job.id,
+        user_id=current_user.id,
+    )

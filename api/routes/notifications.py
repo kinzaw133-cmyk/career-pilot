@@ -59,3 +59,58 @@ def mark_all_read(
     """Mark all unread email notifications for current_user as read."""
     count = mark_all_notifications_read(db, user_id=current_user.id)
     return {"marked_read": count}
+
+
+@router.get("/preferences")
+def get_notification_preferences(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict:
+    """Return per-user smart notification preferences."""
+    from services.profile_service import get_active_profile
+
+    profile = get_active_profile(db, user_id=current_user.id)
+    defaults = {
+        "high_match_jobs": True,
+        "new_applications": True,
+        "successful_submissions": True,
+        "recruiter_responses": True,
+        "interviews": True,
+        "assessments": True,
+        "followup_deadlines": True,
+        "application_failures": True,
+    }
+    saved = dict((profile.preferences or {}).get("notification_prefs") or {})
+    defaults.update({k: bool(v) for k, v in saved.items() if k in defaults})
+    return defaults
+
+
+@router.put("/preferences")
+def update_notification_preferences(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Update per-user smart notification preferences cleanly."""
+    from services.profile_service import get_active_profile
+
+    profile = get_active_profile(db, user_id=current_user.id)
+    allowed = {
+        "high_match_jobs",
+        "new_applications",
+        "successful_submissions",
+        "recruiter_responses",
+        "interviews",
+        "assessments",
+        "followup_deadlines",
+        "application_failures",
+    }
+    prefs = dict(profile.preferences or {})
+    notif_prefs = dict(prefs.get("notification_prefs") or {})
+    for k, v in payload.items():
+        if k in allowed:
+            notif_prefs[k] = bool(v)
+    prefs["notification_prefs"] = notif_prefs
+    profile.preferences = prefs
+    db.add(profile)
+    db.commit()
+    return {k: bool(notif_prefs.get(k, True)) for k in sorted(allowed)}

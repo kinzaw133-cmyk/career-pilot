@@ -1,6 +1,8 @@
 import type {
+  AgentActivityItem,
   ApplicationRecord,
   AuthResponse,
+  AutoApplyResult,
   AutomationRule,
   CVDocument,
   CVExtractedProfile,
@@ -14,6 +16,7 @@ import type {
   JobWithDetails,
   ProfileData,
   RecruiterMessage,
+  SchedulerStatus,
 } from "./types";
 
 const API_BASE =
@@ -229,6 +232,12 @@ export const api = {
   analyzeJob: (jobId: number) =>
     apiRequest(`/api/jobs/${jobId}/analyze`, { method: "POST" }),
 
+  updateJobStatus: (jobId: number, status: string) =>
+    apiRequest(`/api/jobs/${jobId}/status`, {
+      method: "PATCH",
+      body: JSON.stringify({ status }),
+    }),
+
   orchestrate: (payload: {
     workflow?: string;
     query?: string;
@@ -404,6 +413,32 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(payload),
     }),
+  getAgentRuns: (limit = 40, agentName?: string) => {
+    const qs = new URLSearchParams({ limit: String(limit) });
+    if (agentName) qs.set("agent_name", agentName);
+    return apiRequest<AgentActivityItem[]>(`/api/agents/runs?${qs.toString()}`);
+  },
+  getSchedulerStatus: () => apiRequest<SchedulerStatus>("/api/agents/scheduler"),
+  controlScheduler: (action: "start" | "pause" | "resume" | "stop") =>
+    apiRequest<SchedulerStatus>(`/api/agents/scheduler/${action}`, { method: "POST" }),
+  recheckSavedJobs: () =>
+    apiRequest<{ checked: number; expired: number }>("/api/agents/scheduler/recheck-saved", {
+      method: "POST",
+    }),
+  runAutoApplyBatch: (maxJobs = 3) =>
+    apiRequest<{
+      mode: string;
+      processed: number;
+      prepared_count: number;
+      submitted_count: number;
+      blocked_count: number;
+      results: AutoApplyResult[];
+    }>(`/api/agents/auto-apply/run?max_jobs=${maxJobs}`, { method: "POST" }),
+  runAutoApplyJob: (jobId: number, openBrowserPreview = false) =>
+    apiRequest<AutoApplyResult>(
+      `/api/applications/auto-apply/${jobId}?open_browser_preview=${openBrowserPreview}`,
+      { method: "POST" }
+    ),
 
   getGoogleOAuthStatus: () => apiRequest<GoogleOAuthStatus>("/api/oauth/google/status"),
   getGoogleAuthorizeUrl: () =>
@@ -414,4 +449,168 @@ export const api = {
     apiRequest<{ disconnected: boolean }>("/api/oauth/google/disconnect", {
       method: "DELETE",
     }),
+
+  // Extended Intelligent Agents, Analytics, Notifications & Privacy Controls
+  getJobEligibility: (jobId: number) =>
+    apiRequest<{
+      status: string;
+      pakistan_eligible: boolean;
+      worldwide_remote_confirmed: boolean;
+      salary_note: string;
+      summary: string;
+      checks: { passes: string[]; cautions: string[]; blockers: string[] };
+    }>(`/api/jobs/${jobId}/eligibility`),
+  researchCompany: (jobId: number) =>
+    apiRequest<{
+      company: string;
+      official_website: string;
+      overview: string;
+      industry: string;
+      products_and_services: string;
+      reputation_summary: string;
+      recent_news: string;
+      verified_source: string;
+    }>(`/api/jobs/${jobId}/research`, { method: "POST" }),
+
+  getAnswerBank: () =>
+    apiRequest<{ items: Array<{ question: string; answer: string; category: string }> }>(
+      "/api/applications/answers/bank"
+    ),
+  saveAnswerBankItem: (question: string, answer: string, category?: string) =>
+    apiRequest<{ question: string; answer: string; category: string }>(
+      "/api/applications/answers/bank",
+      { method: "POST", body: JSON.stringify({ question, answer, category }) }
+    ),
+  generateAnswers: (questions: string[], jobId?: number) =>
+    apiRequest<{
+      answers: Array<{
+        question: string;
+        category: string;
+        answer: string;
+        source: string;
+      }>;
+      answer_bank_count: number;
+    }>("/api/applications/answers/generate", {
+      method: "POST",
+      body: JSON.stringify({ questions, job_id: jobId ?? null, use_answer_bank: true }),
+    }),
+
+  getInterviewPrep: (jobId: number) =>
+    apiRequest<{
+      job_id: number;
+      job_title: string;
+      company: string;
+      questions: Array<{
+        id: string;
+        category: string;
+        question: string;
+        suggested_answer: string;
+      }>;
+      practiced_ids: string[];
+      progress_pct: number;
+    }>(`/api/interviews/prep/${jobId}`),
+  evaluateMockAnswer: (
+    jobId: number,
+    questionId: string,
+    question: string,
+    userAnswer: string
+  ) =>
+    apiRequest<{
+      score: number;
+      word_count: number;
+      strengths: string[];
+      improvements: string[];
+      practiced_ids: string[];
+    }>(`/api/interviews/prep/${jobId}/evaluate`, {
+      method: "POST",
+      body: JSON.stringify({
+        question_id: questionId,
+        question,
+        user_answer: userAnswer,
+      }),
+    }),
+
+  getCareerAnalytics: () =>
+    apiRequest<{
+      summary: {
+        jobs_discovered: number;
+        jobs_matched: number;
+        applications_prepared: number;
+        applications_submitted: number;
+        assessments_received: number;
+        interviews_received: number;
+        rejections: number;
+        offers: number;
+        response_rate_pct: number;
+        interview_conversion_rate_pct: number;
+      };
+      by_source: Array<{
+        source: string;
+        jobs: number;
+        avg_score: number;
+        applications: number;
+        submitted: number;
+        interviews: number;
+      }>;
+      by_cv_version: Array<{
+        cv_id: number;
+        label: string;
+        is_latest: boolean;
+        applications: number;
+        submitted: number;
+        interviews: number;
+        rejections: number;
+        offers: number;
+      }>;
+      failed_applications: Array<{
+        application_id: number;
+        job_title: string;
+        company: string;
+        status: string;
+        reason: string;
+      }>;
+      recent_errors_and_blocks: Array<{
+        id: number;
+        agent_name: string;
+        action: string;
+        status: string;
+        summary: string;
+        created_at: string | null;
+      }>;
+    }>("/api/analytics"),
+
+  getNotificationPrefs: () =>
+    apiRequest<Record<string, boolean>>("/api/notifications/preferences"),
+  updateNotificationPrefs: (payload: Record<string, boolean>) =>
+    apiRequest<Record<string, boolean>>("/api/notifications/preferences", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  pauseAllAutomation: () =>
+    apiRequest<{ paused_all: boolean; rules_updated: number }>(
+      "/api/agents/automation/pause-all",
+      { method: "POST" }
+    ),
+  resumeSafeAutomation: () =>
+    apiRequest<{ resumed_safe: boolean }>("/api/agents/automation/resume-all", {
+      method: "POST",
+    }),
+  getHealthMonitor: () =>
+    apiRequest<{
+      oauth: GoogleOAuthStatus;
+      scheduler: SchedulerStatus;
+      recent_failures_count: number;
+      recent_failures: Array<{
+        id: number;
+        agent_name: string;
+        status: string;
+        summary: string;
+        created_at: string | null;
+      }>;
+    }>("/api/agents/health-monitor"),
+  purgeApplicationData: () =>
+    apiRequest<{ purged: boolean; deleted_counts: Record<string, number> }>(
+      "/api/applications/data/purge?confirm=true",
+      { method: "DELETE" }
+    ),
 };

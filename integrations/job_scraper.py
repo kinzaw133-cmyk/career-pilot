@@ -1,5 +1,6 @@
 """Job discovery and BeautifulSoup4 HTML extraction from permitted sources."""
 
+from datetime import datetime, timezone
 import json
 import logging
 from pathlib import Path
@@ -42,15 +43,92 @@ KNOWN_TECH_KEYWORDS = [
 ]
 
 
+DEFAULT_TARGET_ROLES: tuple[str, ...] = (
+    "Junior Full-Stack Developer",
+    "Full-Stack Developer",
+    "Frontend Developer",
+    "Python Developer",
+    "Django Developer",
+    "Software Engineer Intern",
+    "AI Application Developer",
+)
+
+_EXPIRED_SIGNATURES = (
+    "no longer accepting applications",
+    "position has been filled",
+    "this job has expired",
+    "job closed",
+    "listing expired",
+    "application closed",
+)
+
+_WORLDWIDE_KEYWORDS = (
+    "worldwide",
+    "anywhere",
+    "global",
+    "all countries",
+    "remote worldwide",
+    "work from anywhere",
+    "international",
+)
+
+
+def sanitize_untrusted_text(text: str, max_chars: int = 8000) -> str:
+    """Strip unsafe markup/control characters from untrusted job descriptions or emails."""
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", text or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:max_chars]
+
+
 def clean_html_text(html_fragment: str) -> str:
     """Extract clean readable text from HTML using BeautifulSoup4."""
     if not html_fragment:
         return ""
     soup = BeautifulSoup(html_fragment, "html.parser")
-    for tag in soup(["script", "style", "noscript"]):
+    for tag in soup(["script", "style", "noscript", "iframe", "object", "embed"]):
         tag.decompose()
     text = soup.get_text(" ", strip=True)
-    return re.sub(r"\s+", " ", text).strip()
+    return sanitize_untrusted_text(text, max_chars=20000)
+
+
+def is_worldwide_remote(location: str, description: str = "") -> bool:
+    """Return True if posting explicitly accepts worldwide/anywhere remote candidates."""
+    blob = f"{location or ''} {(description or '')[:400]}".lower()
+    if any(k in blob for k in _WORLDWIDE_KEYWORDS):
+        return True
+    loc_clean = (location or "").strip().lower()
+    return loc_clean in ("remote", "remote only", "fully remote", "anywhere")
+
+
+def is_expired_listing(item: Dict[str, Any], max_age_days: int = 45) -> bool:
+    """Detect closed or expired job postings before inserting into the database."""
+    text = f"{item.get('title', '')} {item.get('description', '')}".lower()
+    if any(sig in text for sig in _EXPIRED_SIGNATURES):
+        return True
+
+    now = datetime.now(timezone.utc)
+    deadline_raw = item.get("deadline_at")
+    if isinstance(deadline_raw, str) and deadline_raw.strip():
+        try:
+            dl = datetime.fromisoformat(deadline_raw.replace("Z", "+00:00"))
+            if dl.tzinfo is None:
+                dl = dl.replace(tzinfo=timezone.utc)
+            if dl < now:
+                return True
+        except ValueError:
+            pass
+
+    posted_raw = item.get("posted_at") or item.get("publication_date")
+    if isinstance(posted_raw, str) and posted_raw.strip():
+        try:
+            dt = datetime.fromisoformat(posted_raw.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            if (now - dt).days > max_age_days:
+                return True
+        except ValueError:
+            pass
+    return False
 
 
 def extract_skills_from_text(text: str) -> List[str]:
@@ -71,7 +149,11 @@ def infer_experience_level(title: str, description: str) -> str:
     combined = f"{title} {description}".lower()
     if any(k in combined for k in ("senior", "staff", "principal", "lead architect", "8+ years", "5+ years")):
         return "senior"
-    if any(k in combined for k in ("junior", "entry-level", "entry level", "graduate", "intern", "associate")):
+    if any(k in combined for k in ("intern", "internship")):
+        return "intern"
+    if any(k in combined for k in ("associate",)):
+        return "associate"
+    if any(k in combined for k in ("junior", "entry-level", "entry level", "graduate", "new grad")):
         return "junior"
     return "mid-or-unspecified"
 
@@ -184,10 +266,17 @@ class JobScraper:
                     "experience_level": infer_experience_level(title, desc),
                     "employment_type": item.get("job_type", "Full-time"),
                     "salary_range": item.get("salary") or None,
-                    "description": desc[:8000],
+                    "description": sanitize_untrusted_text(desc, max_chars=8000),
                     "skills_required": extracted or tags[:10],
                     "requirements": [],
-                    "raw_data": {"category": item.get("category"), "tags": tags},
+                    "posted_at": item.get("publication_date") or None,
+                    "raw_data": {
+                        "category": item.get("category"),
+                        "tags": tags,
+                        "worldwide_remote": is_worldwide_remote(
+                            item.get("candidate_required_location", "Remote"), desc
+                        ),
+                    },
                 }
             )
         return results
@@ -230,15 +319,88 @@ class JobScraper:
                     "remote_type": "remote" if is_remote else "onsite",
                     "experience_level": infer_experience_level(title, desc),
                     "employment_type": ", ".join(item.get("job_types") or ["Full-time"]),
-                    "description": desc[:8000],
+                    "description": sanitize_untrusted_text(desc, max_chars=8000),
                     "skills_required": extract_skills_from_text(haystack) or tags[:10],
                     "requirements": [],
-                    "raw_data": {"tags": tags},
+                    "raw_data": {
+                        "tags": tags,
+                        "worldwide_remote": is_worldwide_remote(
+                            item.get("location", "Remote"), desc
+                        ),
+                    },
                 }
             )
             if len(results) >= limit:
                 break
         return results
+
+    def fetch_jobicy_jobs(
+        self, query: str = "developer", limit: int = 10
+    ) -> List[Dict[str, Any]]:
+        """Fetch public worldwide remote jobs from Jobicy API v2 (no key required)."""
+        url = "https://jobicy.com/api/v2/remote-jobs"
+        params = {"count": max(1, min(limit, 50)), "tag": query.split()[0] if query.strip() else "developer"}
+        try:
+            with httpx.Client(timeout=15.0, headers=self.headers) as client:
+                resp = client.get(url, params=params)
+                resp.raise_for_status()
+                payload = resp.json()
+        except Exception as exc:
+            logger.warning("Jobicy API request failed: %s", exc)
+            return []
+
+        results: List[Dict[str, Any]] = []
+        for item in (payload.get("jobs") or [])[:limit]:
+            title = str(item.get("jobTitle") or "Developer").strip()
+            desc = clean_html_text(item.get("jobDescription") or item.get("jobExcerpt") or "")
+            loc = str(item.get("jobGeo") or "Worldwide Remote").strip()
+            results.append(
+                {
+                    "external_id": str(item.get("id") or ""),
+                    "source": "jobicy",
+                    "source_url": str(item.get("url") or "").strip(),
+                    "title": title,
+                    "company": str(item.get("companyName") or "Unknown").strip(),
+                    "location": loc,
+                    "remote_type": "remote",
+                    "experience_level": infer_experience_level(
+                        f"{title} {item.get('jobLevel', '')}", desc
+                    ),
+                    "employment_type": ", ".join(item.get("jobType") or ["Full-time"]),
+                    "salary_range": (
+                        f"{item.get('annualSalaryMin')}-{item.get('annualSalaryMax')} {item.get('salaryCurrency', '')}".strip()
+                        if item.get("annualSalaryMin")
+                        else None
+                    ),
+                    "description": sanitize_untrusted_text(desc, max_chars=8000),
+                    "skills_required": extract_skills_from_text(f"{title} {desc}"),
+                    "requirements": [],
+                    "posted_at": item.get("pubDate") or None,
+                    "raw_data": {
+                        "industry": item.get("jobIndustry"),
+                        "worldwide_remote": is_worldwide_remote(loc, desc),
+                    },
+                }
+            )
+        return results
+
+    def check_listing_active(self, url: str) -> Dict[str, Any]:
+        """Lightweight HEAD/GET check to verify whether a saved job listing URL is still open."""
+        if not url or not url.startswith(("http://", "https://")):
+            return {"active": True, "reason": "no_http_url"}
+        if not is_url_permitted_by_robots(url, self.settings.job_scraper_user_agent):
+            return {"active": True, "reason": "robots_skip"}
+        try:
+            with httpx.Client(timeout=10.0, headers=self.headers, follow_redirects=True) as client:
+                resp = client.get(url)
+            if resp.status_code in (404, 410):
+                return {"active": False, "reason": f"HTTP {resp.status_code}"}
+            body = clean_html_text(resp.text[:8000]).lower()
+            if any(sig in body for sig in _EXPIRED_SIGNATURES):
+                return {"active": False, "reason": "expired_text_detected"}
+            return {"active": True, "reason": f"HTTP {resp.status_code}"}
+        except Exception as exc:
+            return {"active": True, "reason": f"network_unchecked: {exc}"}
 
     def scrape_job_url(self, url: str) -> Dict[str, Any]:
         """Scrape a permitted single job URL with BeautifulSoup4 and Playwright fallback."""

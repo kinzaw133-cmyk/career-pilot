@@ -182,3 +182,210 @@ class PermittedBrowserAutomation:
         except Exception as exc:
             logger.warning("Playwright form preview failed for %s: %s", url, exc)
             return {"ok": False, "reason": str(exc), "filled_fields": filled_fields}
+
+    def fill_and_submit_application(
+        self,
+        url: str,
+        applicant_data: Dict[str, str],
+        cv_pdf_path: Optional[str] = None,
+        allow_submit: bool = False,
+        timeout_ms: int = 20000,
+    ) -> Dict[str, Any]:
+        """
+        Open a permitted job application URL, fill supported fields, attach tailored CV PDF,
+        and submit ONLY when allow_submit=True and no CAPTCHA/login gate is detected.
+        Returns submitted=True ONLY when explicit submission confirmation text is verified.
+        """
+        parsed = urlparse(url or "")
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            return {
+                "ok": False,
+                "submitted": False,
+                "verified": False,
+                "blocked": True,
+                "reason": "Missing or invalid HTTP(S) application URL.",
+                "filled_fields": [],
+            }
+        if not is_url_permitted_by_robots(url, self.user_agent):
+            return {
+                "ok": False,
+                "submitted": False,
+                "verified": False,
+                "blocked": True,
+                "reason": f"Disallowed by robots.txt for {url}",
+                "filled_fields": [],
+            }
+
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as exc:
+            return {
+                "ok": False,
+                "submitted": False,
+                "verified": False,
+                "blocked": False,
+                "reason": f"Playwright not installed: {exc}",
+                "filled_fields": [],
+            }
+
+        filled_fields = []
+        uploaded_cv = False
+        confirmation_markers = (
+            "thank you for applying",
+            "application received",
+            "application submitted",
+            "successfully submitted",
+            "we have received your application",
+            "thanks for applying",
+            "your application has been sent",
+        )
+
+        try:
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=self.headless)
+                context = browser.new_context(user_agent=self.user_agent)
+                page = context.new_page()
+                page.goto(url, wait_until="domcontentloaded", timeout=timeout_ms)
+                page.wait_for_timeout(900)
+
+                html = page.content()
+                if contains_anti_bot_gate(html):
+                    browser.close()
+                    return {
+                        "ok": False,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": True,
+                        "reason": "CAPTCHA / anti-bot gate detected; stopped without bypassing.",
+                        "filled_fields": [],
+                    }
+
+                if page.locator("input[type='password']:visible").count() > 0:
+                    browser.close()
+                    return {
+                        "ok": False,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": True,
+                        "reason": "Account login wall detected; manual sign-in required.",
+                        "filled_fields": [],
+                    }
+
+                field_selectors = {
+                    "full_name": ["input[name*='name' i]", "input[id*='name' i]"],
+                    "email": ["input[type='email']", "input[name*='email' i]"],
+                    "phone": ["input[type='tel']", "input[name*='phone' i]"],
+                    "linkedin": ["input[name*='linkedin' i]"],
+                    "github": ["input[name*='github' i]"],
+                    "portfolio": ["input[name*='portfolio' i]", "input[name*='website' i]"],
+                    "cover_letter": ["textarea[name*='cover' i]", "textarea"],
+                }
+
+                for key, selectors in field_selectors.items():
+                    value = applicant_data.get(key)
+                    if not value:
+                        continue
+                    for selector in selectors:
+                        loc = page.locator(selector).first
+                        if loc.count() > 0 and loc.is_visible():
+                            loc.fill(value)
+                            filled_fields.append(key)
+                            break
+
+                if cv_pdf_path and Path(cv_pdf_path).exists():
+                    file_input = page.locator("input[type='file']").first
+                    if file_input.count() > 0:
+                        file_input.set_input_files(str(cv_pdf_path))
+                        uploaded_cv = True
+
+                if not allow_submit:
+                    browser.close()
+                    return {
+                        "ok": True,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": False,
+                        "uploaded_cv": uploaded_cv,
+                        "filled_fields": filled_fields,
+                        "reason": "Approval mode: form pre-filled only; awaiting user approval before submission.",
+                    }
+
+                submit_selectors = [
+                    "button[type='submit']",
+                    "input[type='submit']",
+                    "button:has-text('Submit Application')",
+                    "button:has-text('Apply Now')",
+                    "button:has-text('Submit')",
+                ]
+                clicked = False
+                for sel in submit_selectors:
+                    btn = page.locator(sel).first
+                    if btn.count() > 0 and btn.is_visible():
+                        btn.click()
+                        clicked = True
+                        break
+
+                if not clicked:
+                    browser.close()
+                    return {
+                        "ok": False,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": False,
+                        "uploaded_cv": uploaded_cv,
+                        "filled_fields": filled_fields,
+                        "reason": "Could not locate a supported submit button on the application page.",
+                    }
+
+                page.wait_for_timeout(2000)
+                post_html = page.content()
+                if contains_anti_bot_gate(post_html):
+                    browser.close()
+                    return {
+                        "ok": False,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": True,
+                        "uploaded_cv": uploaded_cv,
+                        "filled_fields": filled_fields,
+                        "reason": "CAPTCHA / verification challenge appeared after clicking submit; completion unverified.",
+                    }
+
+                post_text = page.inner_text("body").lower() if page.locator("body").count() > 0 else ""
+                matched_marker = next((m for m in confirmation_markers if m in post_text), None)
+                final_url = page.url
+                browser.close()
+
+                if not matched_marker:
+                    return {
+                        "ok": False,
+                        "submitted": False,
+                        "verified": False,
+                        "blocked": False,
+                        "uploaded_cv": uploaded_cv,
+                        "filled_fields": filled_fields,
+                        "confirmation_url": final_url,
+                        "reason": "Submission could not be verified (no confirmation message detected). Please verify manually before marking as submitted.",
+                    }
+
+                return {
+                    "ok": True,
+                    "submitted": True,
+                    "verified": True,
+                    "blocked": False,
+                    "uploaded_cv": uploaded_cv,
+                    "filled_fields": filled_fields,
+                    "confirmation_url": final_url,
+                    "confirmation_text": matched_marker,
+                }
+        except Exception as exc:
+            logger.warning("Auto-apply browser run failed for %s: %s", url, exc)
+            return {
+                "ok": False,
+                "submitted": False,
+                "verified": False,
+                "blocked": False,
+                "uploaded_cv": uploaded_cv,
+                "filled_fields": filled_fields,
+                "reason": str(exc),
+            }

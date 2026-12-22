@@ -7,6 +7,13 @@ import {
   type EditableRecord,
 } from "@/components/ProfileSectionsEditor";
 import { useAuth } from "@/context/AuthContext";
+import {
+  IconCheck,
+  IconDownload,
+  IconExternal,
+  IconFileText,
+  IconSparkles,
+} from "@/components/Icons";
 import { api, downloadProtectedFile, normalizeGithubUsername } from "@/lib/api";
 import type { CVDocument, CVExtractedProfile, GitHubRepo, ProfileData } from "@/lib/types";
 
@@ -194,7 +201,7 @@ export function CvDocsPanel({
     <div>
       {profile?.onboarding_completed && (
         <div className="alert alert-success">
-          <strong>Reusable Profile Active:</strong> Your verified skills ({profile.skills.length}),
+          <strong><IconCheck size={14} /> Reusable Profile Active:</strong> Your verified skills ({profile.skills.length}),
           education ({profile.education.length}), certificates ({profile.certifications.length}),
           experience ({profile.experience.length}), and projects ({profile.projects.length}) are
           saved—no need to re-upload your CV for new jobs.
@@ -202,8 +209,10 @@ export function CvDocsPanel({
       )}
 
       <div className="card">
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>One-Time CV Upload &amp; Profile Extraction</h2>
-        <p className="muted">
+        <h2 className="card-title" style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
+          <IconFileText size={18} /> One-Time CV Upload &amp; Profile Extraction
+        </h2>
+        <p className="muted" style={{ marginTop: 0 }}>
           Upload your CV once (PDF, DOCX, or TXT). Original files stay untouched while extracted details populate your reusable profile after your review.
         </p>
         <form onSubmit={handleUpload}>
@@ -253,7 +262,7 @@ export function CvDocsPanel({
       </div>
 
       {reviewCv && (
-        <div className="card" style={{ borderColor: "var(--primary)", borderWidth: 2 }}>
+        <div className="card card-highlight">
           <div className="card-header">
             <div>
               <h2 style={{ margin: 0, fontSize: 18 }}>
@@ -386,7 +395,7 @@ export function CvDocsPanel({
                       )
                     }
                   >
-                    Download Original
+                    <IconDownload size={14} /> Download Original
                   </button>
                 </div>
               </div>
@@ -412,13 +421,14 @@ export function CvDocsPanel({
           </div>
           <div className="row-actions">
             <input
-              style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--border)" }}
+              className="input-inline"
+              style={{ width: "auto", minWidth: 180 }}
               value={ghUser}
               onChange={(e) => setGhUser(e.target.value)}
-              placeholder="GitHub username"
+              placeholder="GitHub username or URL"
             />
-            <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void handleSyncGitHub()}>
-              Sync GitHub Repos
+            <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void handleSyncGitHub()}>
+              <IconSparkles size={14} /> Sync GitHub Repos
             </button>
           </div>
         </div>
@@ -438,8 +448,13 @@ export function CvDocsPanel({
                   {r.description || "Public repository"}
                 </p>
                 {r.html_url && (
-                  <a href={r.html_url} target="_blank" rel="noreferrer">
-                    View Repo
+                  <a
+                    href={r.html_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12.5, fontWeight: 600 }}
+                  >
+                    View Repo <IconExternal size={12} />
                   </a>
                 )}
               </div>

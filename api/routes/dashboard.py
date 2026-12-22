@@ -28,6 +28,16 @@ def dashboard_summary(
     return DashboardSummaryResponse.model_validate(summary)
 
 
+@router.get("/api/analytics")
+def career_analytics(
+    current_user: User = Depends(get_current_user), db: Session = Depends(get_db)
+) -> dict:
+    """Return real SQL-backed career analytics, response rates, source & CV metrics."""
+    from services.analytics_service import get_career_analytics
+
+    return get_career_analytics(db, user_id=current_user.id)
+
+
 @router.get("/", response_class=HTMLResponse)
 def dashboard_page(request: Request) -> HTMLResponse:
     """Serve the preserved CareerPilot AI HTML dashboard."""

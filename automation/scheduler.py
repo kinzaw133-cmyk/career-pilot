@@ -53,17 +53,63 @@ def scheduled_job_discovery() -> None:
 
 
 def scheduled_inbox_sync() -> None:
-    """Scheduled task: sync recruiter emails and draft replies per active user."""
+    """Scheduled task: sync recruiter emails and draft replies per active user where enabled."""
     from agents.orchestrator import run_careerpilot_workflow
-    from database.models import User
+    from database.models import AutomationRule, User
 
     with db_session_scope() as db:
         users = db.query(User).filter(User.is_active.is_(True)).all()
         for user in users:
             try:
+                rule = (
+                    db.query(AutomationRule)
+                    .filter(
+                        AutomationRule.user_id == user.id,
+                        AutomationRule.rule_name == "auto_reply_routine_emails",
+                    )
+                    .first()
+                )
+                if rule and (rule.config or {}).get("email_assistant_enabled") is False:
+                    logger.info("Scheduled inbox sync skipped for user #%s (paused by rule).", user.id)
+                    continue
                 run_careerpilot_workflow(db, workflow="sync_inbox", user_id=user.id)
             except Exception as exc:
                 logger.warning("Scheduled inbox sync failed for user #%s: %s", user.id, exc)
+
+
+def scheduled_recheck_saved_jobs(user_id: Optional[int] = None) -> Dict[str, Any]:
+    """Recheck saved/shortlisted job URLs and mark dead/expired listings cleanly."""
+    from database.models import Job
+    from integrations.job_scraper import JobScraper
+    from services.audit_service import log_activity
+
+    scraper = JobScraper()
+    checked = 0
+    expired_count = 0
+    with db_session_scope() as db:
+        q = db.query(Job).filter(Job.status == "shortlisted")
+        if user_id is not None:
+            q = q.filter(Job.user_id == user_id)
+        for job in q.all():
+            if not job.source_url or job.source == "sample":
+                continue
+            checked += 1
+            res = scraper.check_listing_active(job.source_url)
+            if not res.get("active", True):
+                job.status = "expired"
+                expired_count += 1
+                log_activity(
+                    db,
+                    agent_name="SchedulerAgent",
+                    action="saved_job_expired",
+                    status="warning",
+                    entity_type="job",
+                    entity_id=job.id,
+                    summary=f"Saved job '{job.title}' at '{job.company}' appears closed ({res.get('reason')}).",
+                    user_id=job.user_id,
+                )
+        db.commit()
+    return {"checked": checked, "expired": expired_count}
 
 
 def scheduled_followup_scan() -> None:
@@ -115,6 +161,40 @@ def register_jobs(scheduler: BackgroundScheduler) -> None:
         name="Scheduled Follow-Up Reminder Scan",
         replace_existing=True,
     )
+    scheduler.add_job(
+        scheduled_recheck_saved_jobs,
+        "interval",
+        minutes=max(60, settings.followup_check_interval_minutes),
+        id="careerpilot_recheck_saved_jobs",
+        name="Recheck Saved Job Listings",
+        replace_existing=True,
+    )
+
+
+def pause_scheduler() -> Dict[str, Any]:
+    """Pause all scheduled background jobs without shutting down the scheduler."""
+    scheduler = get_scheduler()
+    if scheduler.running:
+        scheduler.pause()
+        logger.info("APScheduler paused.")
+    return get_scheduler_status()
+
+
+def resume_scheduler() -> Dict[str, Any]:
+    """Resume paused scheduled background jobs."""
+    scheduler = get_scheduler()
+    if not scheduler.running:
+        start_scheduler()
+    else:
+        scheduler.resume()
+        logger.info("APScheduler resumed.")
+    return get_scheduler_status()
+
+
+def stop_scheduler() -> Dict[str, Any]:
+    """Stop the background scheduler cleanly."""
+    shutdown_scheduler()
+    return get_scheduler_status()
 
 
 def start_scheduler() -> BackgroundScheduler:
@@ -136,8 +216,16 @@ def shutdown_scheduler() -> None:
 
 
 def get_scheduler_status() -> Dict[str, Any]:
-    """Return scheduler running status and registered job metadata."""
+    """Return scheduler running/paused/stopped state and registered job metadata."""
+    from apscheduler.schedulers.base import STATE_PAUSED, STATE_RUNNING
+
     scheduler = get_scheduler()
+    state_label = "stopped"
+    if scheduler.state == STATE_RUNNING:
+        state_label = "running"
+    elif scheduler.state == STATE_PAUSED:
+        state_label = "paused"
+
     jobs = [
         {
             "id": j.id,
@@ -150,4 +238,4 @@ def get_scheduler_status() -> Dict[str, Any]:
         }
         for j in scheduler.get_jobs()
     ]
-    return {"running": bool(scheduler.running), "jobs": jobs}
+    return {"running": bool(scheduler.running), "state": state_label, "jobs": jobs}

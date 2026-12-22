@@ -1,23 +1,35 @@
 "use client";
 
-import React, { useState } from "react";
-import { api, downloadProtectedFile } from "@/lib/api";
-import type { CustomCVPreview, JobWithDetails, ProfileData } from "@/lib/types";
+import React, { useMemo, useState } from "react";
+import {
+  IconBookmark,
+  IconCheck,
+  IconExternal,
+  IconSearch,
+  IconSparkles,
+  IconWand,
+} from "@/components/Icons";
+import { api } from "@/lib/api";
+import type { JobWithDetails, ProfileData } from "@/lib/types";
 
 interface JobsPanelProps {
+  mode?: "discover" | "matches" | "saved";
   jobs: JobWithDetails[];
   profile: ProfileData | null;
   onRefresh: () => Promise<void>;
   onNotice: (msg: string) => void;
   onError: (msg: string) => void;
+  onOpenTailor?: (jobId: number) => void;
 }
 
 export function JobsPanel({
+  mode = "discover",
   jobs,
   profile,
   onRefresh,
   onNotice,
   onError,
+  onOpenTailor,
 }: JobsPanelProps) {
   const [query, setQuery] = useState(
     profile?.profession || profile?.headline || "Full-Stack Developer"
@@ -26,14 +38,19 @@ export function JobsPanel({
   const [professionFilter, setProfessionFilter] = useState("");
   const [locationFilter, setLocationFilter] = useState("");
   const [remoteFilter, setRemoteFilter] = useState("");
-  const [minScore, setMinScore] = useState("0");
+  const [expFilter, setExpFilter] = useState("");
+  const [jobTypeFilter, setJobTypeFilter] = useState("");
+  const [minScore, setMinScore] = useState(mode === "matches" ? "60" : "0");
+  const [salaryOnly, setSalaryOnly] = useState(false);
   const [filteredJobs, setFilteredJobs] = useState<JobWithDetails[] | null>(null);
+  const [expandedDescId, setExpandedDescId] = useState<number | null>(null);
+  const [eligibilityMap, setEligibilityMap] = useState<
+    Record<number, { status: string; summary: string; salary_note: string; checks: { passes: string[]; cautions: string[]; blockers: string[] } }>
+  >({});
+  const [researchMap, setResearchMap] = useState<
+    Record<number, { company: string; official_website: string; industry: string; overview: string; verified_source: string; reputation_summary: string }>
+  >({});
   const [busy, setBusy] = useState(false);
-
-  // Live Job-Specific CV Preview state
-  const [preview, setPreview] = useState<CustomCVPreview | null>(null);
-  const [editCvMd, setEditCvMd] = useState("");
-  const [editCover, setEditCover] = useState("");
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTitle, setNewTitle] = useState("");
@@ -43,7 +60,42 @@ export function JobsPanel({
   const [newSkills, setNewSkills] = useState("");
   const [newDesc, setNewDesc] = useState("");
 
-  const displayJobs = filteredJobs ?? jobs;
+  const baseList = filteredJobs ?? jobs;
+
+  const displayJobs = useMemo(() => {
+    let list = [...baseList];
+    if (mode === "saved") {
+      list = list.filter((item) => item.job.status === "shortlisted");
+    } else if (mode === "matches") {
+      list = list
+        .filter((item) => item.analysis !== null)
+        .sort(
+          (a, b) =>
+            (b.analysis?.compatibility_score ?? 0) -
+            (a.analysis?.compatibility_score ?? 0)
+        );
+    }
+
+    if (expFilter) {
+      list = list.filter(
+        (item) => (item.job.experience_level || "").toLowerCase() === expFilter
+      );
+    }
+    if (jobTypeFilter) {
+      list = list.filter((item) =>
+        (item.job.employment_type || "").toLowerCase().includes(jobTypeFilter)
+      );
+    }
+    if (salaryOnly) {
+      list = list.filter((item) => Boolean(item.job.salary_range?.trim()));
+    }
+    if (Number(minScore) > 0 && filteredJobs === null) {
+      list = list.filter(
+        (item) => (item.analysis?.compatibility_score ?? 0) >= Number(minScore)
+      );
+    }
+    return list;
+  }, [baseList, mode, expFilter, jobTypeFilter, salaryOnly, minScore, filteredJobs]);
 
   const handleDiscover = async (sources: string[]) => {
     setBusy(true);
@@ -58,7 +110,7 @@ export function JobsPanel({
       setFilteredJobs(null);
       await onRefresh();
       onNotice(
-        `Discovered ${res.discovered_new} new job(s) (${res.analyzed_count} analyzed against your saved profile).`
+        `Discovered ${res.discovered_new} new job(s) (${res.analyzed_count} analyzed against your verified profile).`
       );
     } catch (err) {
       onError(err instanceof Error ? err.message : "Job discovery failed.");
@@ -85,47 +137,32 @@ export function JobsPanel({
     }
   };
 
-  const handleOpenPreview = async (jobId: number) => {
-    setBusy(true);
-    try {
-      const prev = await api.previewCustomCV(jobId);
-      setPreview(prev);
-      setEditCvMd(prev.customized_cv_markdown);
-      setEditCover(prev.cover_letter);
-      await onRefresh();
-    } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not generate CV preview.");
-    } finally {
-      setBusy(false);
-    }
+  const resetFilters = () => {
+    setSearchText("");
+    setProfessionFilter("");
+    setLocationFilter("");
+    setRemoteFilter("");
+    setExpFilter("");
+    setJobTypeFilter("");
+    setSalaryOnly(false);
+    setMinScore(mode === "matches" ? "60" : "0");
+    setFilteredJobs(null);
   };
 
-  const handleSaveAndApprovePreview = async () => {
-    if (!preview) return;
+  const toggleSaveJob = async (item: JobWithDetails) => {
     setBusy(true);
     try {
-      let appId = preview.existing_application_id;
-      if (!appId) {
-        const created = await api.prepareApplication(preview.job_id, {
-          preferredCvId: preview.selected_cv_id ?? undefined,
-          roleCategory: preview.job_category,
-          customizedCvMarkdown: editCvMd,
-          coverLetter: editCover,
-          applicationAnswers: preview.application_answers,
-        });
-        appId = created.id;
-      }
-      const approved = await api.approveApplication(appId, {
-        customized_cv_markdown: editCvMd,
-        cover_letter: editCover,
-      });
-      setPreview({ ...preview, existing_application_id: approved.id });
+      const isSaved = item.job.status === "shortlisted";
+      const nextStatus = isSaved ? "discovered" : "shortlisted";
+      await api.updateJobStatus(item.job.id, nextStatus);
       await onRefresh();
       onNotice(
-        `Saved & approved tailored CV #${approved.id} for ${preview.job_title}. You can now download the ATS PDF!`
+        isSaved
+          ? `Removed "${item.job.title}" from Saved Jobs.`
+          : `Saved "${item.job.title}" to your shortlist.`
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not save tailored CV.");
+      onError(err instanceof Error ? err.message : "Could not update saved job status.");
     } finally {
       setBusy(false);
     }
@@ -162,46 +199,67 @@ export function JobsPanel({
     }
   };
 
+  const heading =
+    mode === "saved"
+      ? "Saved Jobs"
+      : mode === "matches"
+      ? "AI Job Matches"
+      : "Discover Jobs";
+  const subtitle =
+    mode === "saved"
+      ? "Shortlisted roles ready for resume tailoring and approval-gated submission"
+      : mode === "matches"
+      ? "Ranked opportunities scored strictly against your verified skills, projects, and preferences"
+      : "Search permitted job feeds or paste any job description to analyze compatibility";
+
   return (
     <div>
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Personalized Job Discovery &amp; Tailoring</h2>
-            <p className="muted" style={{ margin: "2px 0 0" }}>
-              AI compares each job description against your reusable profile and prioritizes verified projects cleanly
+            <h2 className="card-title">{heading}</h2>
+            <p className="muted" style={{ margin: "3px 0 0" }}>
+              {subtitle}
             </p>
           </div>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => setShowAddForm(!showAddForm)}
-          >
-            {showAddForm ? "Close Form" : "+ Paste Job Description"}
-          </button>
+          {mode !== "saved" && (
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={() => setShowAddForm(!showAddForm)}
+            >
+              {showAddForm ? "Close Form" : "+ Paste Job Description"}
+            </button>
+          )}
         </div>
 
-        <div className="row-actions">
-          <input
-            style={{ flex: "1 1 260px", padding: "9px 12px", borderRadius: 8, border: "1px solid var(--border)" }}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Role query (e.g. Junior Python Developer)"
-          />
-          <button
-            className="btn btn-primary"
-            disabled={busy}
-            onClick={() => void handleDiscover(["sample"])}
-          >
-            Discover Sample Feed
-          </button>
-          <button
-            className="btn btn-secondary"
-            disabled={busy}
-            onClick={() => void handleDiscover(["remotive", "arbeitnow"])}
-          >
-            Discover Live Remote Boards
-          </button>
-        </div>
+        {mode === "discover" && (
+          <div className="row-actions">
+            <div style={{ flex: "1 1 260px", position: "relative" }}>
+              <input
+                className="input-inline"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Role query (e.g., Junior Full-Stack Developer, Python)"
+              />
+            </div>
+            <button
+              className="btn btn-primary"
+              disabled={busy}
+              onClick={() => void handleDiscover(["sample"])}
+            >
+              <IconSparkles size={15} />
+              Discover Sample Feed
+            </button>
+            <button
+              className="btn btn-secondary"
+              disabled={busy}
+              onClick={() => void handleDiscover(["remotive", "arbeitnow", "jobicy"])}
+            >
+              <IconSearch size={15} />
+              Live Remote Boards
+            </button>
+          </div>
+        )}
 
         {showAddForm && (
           <form onSubmit={handleAddJob} style={{ marginTop: 16, paddingTop: 16, borderTop: "1px solid var(--border)" }}>
@@ -242,111 +300,22 @@ export function JobsPanel({
         )}
       </div>
 
-      {preview && (
-        <div className="card" style={{ borderColor: "var(--primary)", borderWidth: 2 }}>
-          <div className="card-header">
-            <div>
-              <h2 style={{ margin: 0, fontSize: 18 }}>
-                Tailored CV Preview — {preview.job_title} @ {preview.company}
-              </h2>
-              <div className="muted" style={{ marginTop: 2 }}>
-                Base CV: {preview.selected_cv_title || "Saved Profile"} &bull;{" "}
-                {preview.grounding?.grounded ? (
-                  <span className="pill pill-green">Grounding Verified (Zero Fabrication)</span>
-                ) : (
-                  <span className="pill pill-amber">
-                    Review Warnings: {(preview.grounding?.warnings || []).join("; ")}
-                  </span>
-                )}
-              </div>
-            </div>
-            <button className="btn btn-secondary btn-sm" onClick={() => setPreview(null)}>
-              Close Preview
-            </button>
-          </div>
-
-          <div style={{ marginBottom: 12 }}>
-            <strong style={{ fontSize: 13 }}>Project Priority Order (All Verified Projects Kept):</strong>
-            <div className="skill-tags" style={{ marginTop: 6 }}>
-              {preview.prioritized_projects.map((p, idx) => (
-                <span key={p.name} className={`pill ${idx < 3 && p.is_priority ? "pill-green" : "pill-gray"}`}>
-                  #{idx + 1} {p.name}
-                  {p.matched_stack && p.matched_stack.length > 0 ? ` (${p.matched_stack.join(", ")})` : ""}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          {preview.missing_skills.length > 0 && (
-            <div className="alert alert-warning">
-              <strong>Unconfirmed / Missing Requirements (Not Added to CV):</strong>{" "}
-              {preview.missing_skills.join(", ")}
-            </div>
-          )}
-
-          <div className="field">
-            <label>Editable ATS-Friendly Customized CV (Markdown)</label>
-            <textarea rows={12} value={editCvMd} onChange={(e) => setEditCvMd(e.target.value)} />
-          </div>
-          <div className="field">
-            <label>Editable Cover Letter</label>
-            <textarea rows={6} value={editCover} onChange={(e) => setEditCover(e.target.value)} />
-          </div>
-
-          <div className="row-actions">
-            <button
-              className="btn btn-success"
-              disabled={busy}
-              onClick={() => void handleSaveAndApprovePreview()}
-            >
-              Approve &amp; Save Customized CV
-            </button>
-            {preview.existing_application_id && (
-              <>
-                <button
-                  className="btn btn-primary"
-                  onClick={() =>
-                    void downloadProtectedFile(
-                      `/api/applications/${preview.existing_application_id}/download-cv-pdf`,
-                      `${preview.company}_Tailored_CV.pdf`
-                    )
-                  }
-                >
-                  Download ATS CV (PDF)
-                </button>
-                <button
-                  className="btn btn-secondary"
-                  onClick={() =>
-                    void downloadProtectedFile(
-                      `/api/applications/${preview.existing_application_id}/download-cover-letter-pdf`,
-                      `${preview.company}_Cover_Letter.pdf`
-                    )
-                  }
-                >
-                  Download Cover Letter (PDF)
-                </button>
-              </>
-            )}
-          </div>
-        </div>
-      )}
-
       <div className="card">
-        <div className="form-grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        <div className="filter-grid">
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>Search</label>
+            <label>Keyword / Company</label>
             <input
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
-              placeholder="Keyword / company"
+              placeholder="React, FastAPI, NovaStack..."
             />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>Profession</label>
+            <label>Role / Profession</label>
             <input
               value={professionFilter}
               onChange={(e) => setProfessionFilter(e.target.value)}
-              placeholder="e.g., Python, React"
+              placeholder="Python, Full-Stack..."
             />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
@@ -354,55 +323,88 @@ export function JobsPanel({
             <input
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              placeholder="e.g., Remote, London"
+              placeholder="Remote, Europe..."
             />
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>Work Type</label>
+            <label>Work Mode</label>
             <select value={remoteFilter} onChange={(e) => setRemoteFilter(e.target.value)}>
-              <option value="">All</option>
+              <option value="">All Modes</option>
               <option value="remote">Remote</option>
               <option value="hybrid">Hybrid</option>
               <option value="onsite">Onsite</option>
             </select>
           </div>
           <div className="field" style={{ marginBottom: 0 }}>
-            <label>Min Score</label>
+            <label>Experience</label>
+            <select value={expFilter} onChange={(e) => setExpFilter(e.target.value)}>
+              <option value="">All Levels</option>
+              <option value="entry">Entry</option>
+              <option value="junior">Junior</option>
+              <option value="mid">Mid</option>
+              <option value="senior">Senior</option>
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>Job Type</label>
+            <select value={jobTypeFilter} onChange={(e) => setJobTypeFilter(e.target.value)}>
+              <option value="">All Types</option>
+              <option value="full">Full-Time</option>
+              <option value="part">Part-Time</option>
+              <option value="contract">Contract</option>
+              <option value="intern">Internship</option>
+            </select>
+          </div>
+          <div className="field" style={{ marginBottom: 0 }}>
+            <label>Min AI Match</label>
             <select value={minScore} onChange={(e) => setMinScore(e.target.value)}>
               <option value="0">Any Score</option>
+              <option value="50">50%+</option>
               <option value="60">60%+</option>
               <option value="75">75%+ (Strong)</option>
+              <option value="85">85%+ (Top Match)</option>
             </select>
           </div>
         </div>
-        <div className="row-actions" style={{ marginTop: 12 }}>
-          <button className="btn btn-primary btn-sm" onClick={() => void applyFilters()} disabled={busy}>
-            Apply Filters
-          </button>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={() => {
-              setSearchText("");
-              setProfessionFilter("");
-              setLocationFilter("");
-              setRemoteFilter("");
-              setMinScore("0");
-              setFilteredJobs(null);
-            }}
-          >
-            Reset
-          </button>
+        <div className="row-actions" style={{ marginTop: 14, justifyContent: "space-between" }}>
+          <div className="row-actions">
+            <button className="btn btn-primary btn-sm" onClick={() => void applyFilters()} disabled={busy}>
+              Apply Filters
+            </button>
+            <button className="btn btn-secondary btn-sm" onClick={resetFilters}>
+              Reset
+            </button>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--muted)", cursor: "pointer" }}>
+              <input
+                type="checkbox"
+                checked={salaryOnly}
+                onChange={(e) => setSalaryOnly(e.target.checked)}
+              />
+              Salary listed only
+            </label>
+          </div>
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            Showing <strong>{displayJobs.length}</strong> role(s)
+          </span>
         </div>
       </div>
 
       {displayJobs.length === 0 ? (
-        <div className="card">
+        <div className="card empty-state">
+          <strong>
+            {mode === "saved"
+              ? "No saved jobs yet"
+              : "No matching jobs found"}
+          </strong>
           <p className="muted" style={{ margin: 0 }}>
-            No jobs found yet. Discover jobs or paste a job description above.
+            {mode === "saved"
+              ? "Bookmark any job from Discover Jobs or AI Job Matches to review and tailor later."
+              : "Discover jobs from sample/remote boards, paste a job description, or adjust filters."}
           </p>
         </div>
       ) : (
-        displayJobs.map(({ job, analysis, application }) => {
+        displayJobs.map((item) => {
+          const { job, analysis, application } = item;
           const score = analysis?.compatibility_score ?? null;
           const scoreClass =
             score === null
@@ -412,74 +414,117 @@ export function JobsPanel({
               : score >= 55
               ? "pill-amber"
               : "pill-red";
-          const suggestions = analysis?.improvement_suggestions || [];
+          const isSaved = job.status === "shortlisted";
           const breakdown = analysis?.score_breakdown;
-          const reqs = analysis?.job_requirements;
+          const suggestions = analysis?.improvement_suggestions || [];
+          const expanded = expandedDescId === job.id;
 
           return (
-            <div key={job.id} className="card">
+            <div key={job.id} className="card card-interactive">
               <div className="card-header">
-                <div>
-                  <h3 style={{ margin: 0, fontSize: 17 }}>
-                    {job.title} <span className="muted">@ {job.company}</span>
-                  </h3>
-                  <div className="muted" style={{ marginTop: 2 }}>
-                    {job.location} &bull; {job.remote_type} &bull; {job.experience_level} &bull;
-                    Source: {job.source}
-                    {job.deadline_at && ` • Deadline: ${new Date(job.deadline_at).toLocaleDateString()}`}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+                    <h3 style={{ fontSize: 17, fontWeight: 700 }}>{job.title}</h3>
+                    <span className="muted" style={{ fontWeight: 600 }}>@ {job.company}</span>
+                  </div>
+                  <div className="topbar-meta" style={{ marginTop: 6 }}>
+                    <span className="pill pill-gray">{job.location || "Remote"}</span>
+                    <span className="pill pill-gray">{job.remote_type}</span>
+                    {job.experience_level && (
+                      <span className="pill pill-gray">{job.experience_level}</span>
+                    )}
+                    {job.employment_type && (
+                      <span className="pill pill-gray">{job.employment_type}</span>
+                    )}
+                    {job.salary_range && (
+                      <span className="pill pill-green">{job.salary_range}</span>
+                    )}
+                    <span className="muted" style={{ fontSize: 12 }}>Source: {job.source}</span>
                   </div>
                 </div>
+
                 <div className="row-actions">
                   <span className={`pill ${scoreClass}`}>
-                    {score !== null ? `${score}% Match (${analysis?.recommendation})` : "Unscored"}
+                    {score !== null ? `${score}% AI Match` : "Unscored"}
                   </span>
                   {application && (
-                    <span className="pill pill-blue">Application: {application.status}</span>
+                    <span className="pill pill-blue">{application.status.replace(/_/g, " ")}</span>
                   )}
                 </div>
               </div>
 
               {analysis && (
                 <div style={{ marginBottom: 12 }}>
-                  <p style={{ margin: "0 0 8px", fontSize: 13.5 }}>{analysis.reasoning}</p>
+                  <p style={{ margin: "0 0 8px", fontSize: 13.5, color: "var(--text-secondary)" }}>
+                    {analysis.reasoning}
+                  </p>
                   {breakdown && (
-                    <div className="muted" style={{ marginBottom: 8 }}>
-                      <strong>Score Breakdown:</strong> Skills {breakdown.skill_match_pct ?? 0}% (
-                      +{breakdown.skill_points ?? 0} pts), Level ({breakdown.level_adjustment ?? 0} pts),
-                      Work Mode ({breakdown.work_mode_adjustment ?? 0} pts).
+                    <div className="muted" style={{ marginBottom: 8, fontSize: 12.5 }}>
+                      <strong>Score Breakdown:</strong> Skills {breakdown.skill_match_pct ?? 0}% (+
+                      {breakdown.skill_points ?? 0} pts) &bull; Level ({breakdown.level_adjustment ?? 0} pts) &bull; Work Mode ({breakdown.work_mode_adjustment ?? 0} pts)
                     </div>
                   )}
-                  <div className="skill-tags" style={{ marginBottom: 6 }}>
-                    {analysis.matching_skills.map((s) => (
+                  <div className="skill-tags">
+                    {analysis.matching_skills.slice(0, 10).map((s) => (
                       <span key={s} className="pill pill-green">
-                        ✓ Verified: {s}
+                        <IconCheck size={11} /> {s}
                       </span>
                     ))}
-                    {analysis.missing_skills.map((s) => (
+                    {analysis.missing_skills.slice(0, 6).map((s) => (
                       <span key={s} className="pill pill-red">
-                        Unconfirmed Gap: {s}
+                        Gap: {s}
                       </span>
                     ))}
-                    {analysis.relevant_projects.map((p) => (
+                    {analysis.relevant_projects.slice(0, 4).map((p) => (
                       <span key={p} className="pill pill-blue">
                         Project: {p}
                       </span>
                     ))}
                   </div>
-                  {reqs?.responsibilities && reqs.responsibilities.length > 0 && (
-                    <div className="muted" style={{ marginTop: 6 }}>
-                      <strong>Key Requirements:</strong> {reqs.responsibilities.slice(0, 3).join(" • ")}
+                  {suggestions.length > 0 && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        background: "var(--surface-alt)",
+                        border: "1px solid var(--border)",
+                        padding: "9px 12px",
+                        borderRadius: 9,
+                        fontSize: 12.5,
+                      }}
+                    >
+                      <strong>Truthful Resume Tips:</strong> {suggestions.slice(0, 2).join(" • ")}
                     </div>
                   )}
-                  {suggestions.length > 0 && (
-                    <div style={{ marginTop: 8, background: "var(--surface-alt)", padding: "8px 12px", borderRadius: 10, fontSize: 13 }}>
-                      <strong>CV Improvement Suggestions (Truthful Only):</strong>
-                      <ul style={{ margin: "4px 0 0 18px", padding: 0 }}>
-                        {suggestions.map((tip, idx) => (
-                          <li key={idx}>{tip}</li>
-                        ))}
-                      </ul>
-                    </div>
+                </div>
+              )}
+
+              {job.description && (
+                <div style={{ marginBottom: 12 }}>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ paddingLeft: 0 }}
+                    onClick={() => setExpandedDescId(expanded ? null : job.id)}
+                  >
+                    {expanded ? "Hide Description" : "Preview Job Description"}
+                  </button>
+                  {expanded && (
+                    <p
+                      style={{
+                        margin: "6px 0 0",
+                        padding: 12,
+                        borderRadius: 9,
+                        background: "var(--surface-alt)",
+                        border: "1px solid var(--border)",
+                        fontSize: 13,
+                        whiteSpace: "pre-wrap",
+                        maxHeight: 220,
+                        overflowY: "auto",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      {job.description}
+                    </p>
                   )}
                 </div>
               )}
@@ -488,19 +533,67 @@ export function JobsPanel({
                 <button
                   className="btn btn-primary btn-sm"
                   disabled={busy}
-                  onClick={() => void handleOpenPreview(job.id)}
+                  onClick={() => onOpenTailor?.(job.id)}
                 >
-                  {application ? "Preview / Edit Tailored CV" : "Customize CV for This Job (Preview)"}
+                  <IconWand size={14} />
+                  {application ? "Edit Tailored Resume" : "Tailor Resume & Apply"}
+                </button>
+                <button
+                  className={`btn btn-sm ${isSaved ? "btn-success" : "btn-secondary"}`}
+                  disabled={busy}
+                  onClick={() => void toggleSaveJob(item)}
+                >
+                  <IconBookmark size={14} />
+                  {isSaved ? "Saved" : "Save Job"}
                 </button>
                 <button
                   className="btn btn-secondary btn-sm"
                   disabled={busy}
                   onClick={async () => {
-                    await api.analyzeJob(job.id);
-                    await onRefresh();
+                    setBusy(true);
+                    try {
+                      const el = await api.getJobEligibility(job.id);
+                      setEligibilityMap((prev) => ({ ...prev, [job.id]: el }));
+                    } catch (err) {
+                      onError(err instanceof Error ? err.message : "Eligibility check failed.");
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
                 >
-                  Re-Run Match Analysis
+                  Check Eligibility
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const info = await api.researchCompany(job.id);
+                      setResearchMap((prev) => ({ ...prev, [job.id]: info }));
+                    } catch (err) {
+                      onError(err instanceof Error ? err.message : "Company research failed.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Research Company
+                </button>
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await api.analyzeJob(job.id);
+                      await onRefresh();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Re-Analyze
                 </button>
                 {job.source_url && (
                   <a
@@ -509,10 +602,42 @@ export function JobsPanel({
                     rel="noreferrer"
                     className="btn btn-secondary btn-sm"
                   >
-                    View Posting
+                    View Posting <IconExternal size={13} />
                   </a>
                 )}
               </div>
+
+              {eligibilityMap[job.id] && (
+                <div
+                  className={`alert ${
+                    eligibilityMap[job.id].status === "Eligible"
+                      ? "alert-success"
+                      : eligibilityMap[job.id].status === "Not Eligible"
+                      ? "alert-error"
+                      : "alert-warning"
+                  }`}
+                  style={{ marginTop: 12, marginBottom: 0, fontSize: 12.8 }}
+                >
+                  <strong>Eligibility: {eligibilityMap[job.id].status}</strong> —{" "}
+                  {eligibilityMap[job.id].summary} ({eligibilityMap[job.id].salary_note})
+                </div>
+              )}
+
+              {researchMap[job.id] && (
+                <div
+                  className="alert alert-info"
+                  style={{ marginTop: 10, marginBottom: 0, fontSize: 12.8 }}
+                >
+                  <strong>{researchMap[job.id].company}</strong> &bull; Industry:{" "}
+                  {researchMap[job.id].industry} &bull; Website:{" "}
+                  {researchMap[job.id].official_website}
+                  <div style={{ marginTop: 4 }}>{researchMap[job.id].overview}</div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 3 }}>
+                    Source: {researchMap[job.id].verified_source} &bull;{" "}
+                    {researchMap[job.id].reputation_summary}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })

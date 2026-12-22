@@ -332,7 +332,45 @@ export interface AutomationRule {
   min_compatibility_score: number;
   max_daily_actions: number;
   allowed_sources: string[];
+  config: Record<string, unknown>;
   updated_at: string;
+}
+
+export interface AgentActivityItem {
+  id: number;
+  agent_name: string;
+  action: string;
+  status: string;
+  entity_type?: string | null;
+  entity_id?: number | null;
+  summary: string;
+  created_at: string;
+}
+
+export interface SchedulerStatus {
+  running: boolean;
+  state: "running" | "paused" | "stopped" | string;
+  jobs: Array<{
+    id: string;
+    name: string;
+    next_run_time: string | null;
+  }>;
+}
+
+export interface AutoApplyResult {
+  ok: boolean;
+  application_id?: number;
+  job_id?: number;
+  mode: string;
+  submitted: boolean;
+  verified: boolean;
+  blocked?: boolean;
+  status: string;
+  confirmation_url?: string;
+  confirmation_text?: string;
+  uploaded_cv?: boolean;
+  filled_fields?: string[];
+  reason?: string;
 }
 
 export interface GoogleOAuthStatus {

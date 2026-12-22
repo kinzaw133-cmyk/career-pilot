@@ -176,9 +176,9 @@ function SettingsContent() {
     <div className="main-area">
       <div className="topbar">
         <div>
-          <h1 style={{ margin: 0, fontSize: 24 }}>Account, Google OAuth &amp; Profile Settings</h1>
+          <h1 className="topbar-title">Account, Google OAuth &amp; Profile Settings</h1>
           <p className="muted" style={{ margin: "4px 0 0" }}>
-            Signed in as {user.email}
+            Signed in as <strong>{user.email}</strong>
           </p>
         </div>
         <div className="row-actions">
@@ -203,7 +203,7 @@ function SettingsContent() {
       <div className="card">
         <div className="card-header">
           <div>
-            <h2 style={{ margin: 0, fontSize: 18 }}>Google Workspace OAuth 2.0 (Gmail &amp; Calendar)</h2>
+            <h2 className="card-title">Google Workspace OAuth 2.0 (Gmail &amp; Calendar)</h2>
             <p className="muted" style={{ margin: "2px 0 0" }}>
               Your OAuth tokens are encrypted per-user with Fernet AES before database storage.
             </p>
@@ -233,7 +233,7 @@ function SettingsContent() {
       </div>
 
       <div className="card">
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Career Profile &amp; Preferences</h2>
+        <h2 className="card-title" style={{ marginBottom: 14 }}>Career Profile &amp; Preferences</h2>
         <form onSubmit={saveProfile}>
           <div className="form-grid">
             <div className="field">
@@ -317,7 +317,7 @@ function SettingsContent() {
       </div>
 
       <div className="card">
-        <h2 style={{ marginTop: 0, fontSize: 18 }}>Safety &amp; Automation Governance Rules</h2>
+        <h2 className="card-title" style={{ marginBottom: 10 }}>Safety &amp; Automation Governance Rules</h2>
         {rules.map((r) => (
           <div
             key={r.id}
