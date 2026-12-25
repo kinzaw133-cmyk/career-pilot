@@ -5,22 +5,9 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from database.models import ActivityLog, User
+from database.models import ActivityLog
 
 logger = logging.getLogger("careerpilot.audit")
-
-
-def _resolve_activity_user_id(db: Session, user_id: Optional[int] = None) -> int:
-    if user_id is not None:
-        return user_id
-    uid = db.query(User.id).order_by(User.id.asc()).scalar()
-    if uid is not None:
-        return int(uid)
-    from database.session import seed_defaults
-
-    seed_defaults(db)
-    uid = db.query(User.id).order_by(User.id.asc()).scalar()
-    return int(uid) if uid is not None else 1
 
 
 def log_activity(
@@ -35,10 +22,13 @@ def log_activity(
     details: Optional[Dict[str, Any]] = None,
     user_id: Optional[int] = None,
 ) -> ActivityLog:
-    """Persist a user-scoped auditable activity record."""
-    resolved_uid = _resolve_activity_user_id(db, user_id)
+    """Persist an activity record for its explicitly identified user."""
+
+    if user_id is None:
+        raise ValueError("user_id is required when logging activity.")
+
     entry = ActivityLog(
-        user_id=resolved_uid,
+        user_id=user_id,
         workflow_run_id=workflow_run_id,
         agent_name=agent_name,
         action=action,
@@ -48,22 +38,42 @@ def log_activity(
         summary=summary,
         details=details or {},
     )
+
     db.add(entry)
     db.flush()
-    logger.info("[u:%s %s] %s (%s): %s", resolved_uid, agent_name, action, status, summary)
+
+    logger.info(
+        "[u:%s %s] %s (%s): %s",
+        user_id,
+        agent_name,
+        action,
+        status,
+        summary,
+    )
+
     return entry
 
 
 def list_recent_activity(
     db: Session,
+    user_id: int,
     limit: int = 30,
     agent_name: Optional[str] = None,
-    user_id: Optional[int] = None,
 ) -> List[ActivityLog]:
-    """Retrieve recent audit trail entries, scoped to user_id when provided."""
-    query = db.query(ActivityLog)
-    if user_id is not None:
-        query = query.filter(ActivityLog.user_id == user_id)
+    """Retrieve recent activity belonging only to the specified user."""
+
+    query = db.query(ActivityLog).filter(
+        ActivityLog.user_id == user_id
+    )
+
     if agent_name:
         query = query.filter(ActivityLog.agent_name == agent_name)
-    return query.order_by(ActivityLog.created_at.desc(), ActivityLog.id.desc()).limit(limit).all()
+
+    return (
+        query.order_by(
+            ActivityLog.created_at.desc(),
+            ActivityLog.id.desc(),
+        )
+        .limit(limit)
+        .all()
+    )

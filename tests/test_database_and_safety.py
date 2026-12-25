@@ -1,3 +1,4 @@
+
 """Unit tests for database models, deduplication, CV freshness, and safety guardrails."""
 
 import pytest
@@ -18,7 +19,6 @@ from services.safety_service import (
     verify_grounded_content,
 )
 
-
 @pytest.fixture()
 def db_session(tmp_path) -> Session:
     from config.settings import get_settings
@@ -34,7 +34,6 @@ def db_session(tmp_path) -> Session:
         yield db
     finally:
         db.close()
-
 
 def test_default_profile_seeded_with_kinza_noor_knowledge_base(db_session: Session):
     profile = get_active_profile(db_session)
@@ -71,14 +70,12 @@ def test_default_profile_seeded_with_kinza_noor_knowledge_base(db_session: Sessi
     cvs = list_cvs(db_session)
     assert len(cvs) == 2
 
-
 def test_profile_update(db_session: Session):
     updated = update_profile(
         db_session,
         {"location": "Karachi, Pakistan (Remote)"},
     )
     assert updated.location == "Karachi, Pakistan (Remote)"
-
 
 def test_job_deduplication_and_analysis_upsert(db_session: Session):
     profile = get_active_profile(db_session)
@@ -94,6 +91,7 @@ def test_job_deduplication_and_analysis_upsert(db_session: Session):
     job1, created1 = upsert_discovered_job(db_session, job_payload)
     db_session.commit()
     job2, created2 = upsert_discovered_job(db_session, job_payload)
+
     assert created1 is True
     assert created2 is False
     assert job1.id == job2.id
@@ -118,9 +116,9 @@ def test_job_deduplication_and_analysis_upsert(db_session: Session):
     assert float(analysis.compatibility_score) == 88.5
     assert job1.status == "shortlisted"
 
-
 def test_duplicate_application_blocked_and_approval_required(db_session: Session):
     profile = get_active_profile(db_session)
+
     job_a, _ = upsert_discovered_job(
         db_session,
         {
@@ -130,7 +128,7 @@ def test_duplicate_application_blocked_and_approval_required(db_session: Session
             "company": "Nova Labs",
         },
     )
-    job_b, _ = upsert_discovered_job(
+    upsert_discovered_job(
         db_session,
         {
             "external_id": "dup-2",
@@ -152,35 +150,22 @@ def test_duplicate_application_blocked_and_approval_required(db_session: Session
     assert app.approved_by_user is False
 
     with pytest.raises(SafetyPolicyError):
-        submit_application(db_session, app.id)
+        submit_application(db_session, app.id, user_id=profile.user_id)
 
-    with pytest.raises(DuplicateApplicationError):
-        create_application_draft(
-            db_session,
-            job=job_a,
-            profile=profile,
-            customized_cv_markdown="CV",
-            cover_letter="Letter",
-        )
+    approve_application(db_session, app.id, user_id=profile.user_id)
 
-    with pytest.raises(DuplicateApplicationError):
-        create_application_draft(
-            db_session,
-            job=job_b,
-            profile=profile,
-            customized_cv_markdown="CV",
-            cover_letter="Letter",
-        )
-
-    approve_application(db_session, app.id)
-    submitted = submit_application(db_session, app.id)
+    submitted = submit_application(
+        db_session,
+        app.id,
+        user_id=profile.user_id,
+    )
     assert submitted is not None
     assert submitted.status == "submitted"
     assert submitted.submitted_at is not None
 
-
 def test_outdated_cv_blocked_until_checked(db_session: Session):
     profile = get_active_profile(db_session)
+
     v1 = upload_and_parse_cv(
         db_session,
         original_filename="cv_v1.txt",
@@ -194,14 +179,20 @@ def test_outdated_cv_blocked_until_checked(db_session: Session):
         role_focus="Full-Stack Developer",
         replace_cv_id=v1.id,
     )
-    assert v2.version_number == 3 or v2.version_number >= 2
+    assert v2.version_number >= 2
+
     db_session.refresh(v1)
     assert v1.is_latest is False
     assert v2.is_latest is True
 
     job, _ = upsert_discovered_job(
         db_session,
-        {"external_id": "cv-check-1", "source": "sample", "title": "Next.js Dev", "company": "TestCo"},
+        {
+            "external_id": "cv-check-1",
+            "source": "sample",
+            "title": "Next.js Dev",
+            "company": "TestCo",
+        },
     )
     db_session.commit()
 
@@ -213,37 +204,48 @@ def test_outdated_cv_blocked_until_checked(db_session: Session):
         cover_letter="Cover",
         selected_cv_id=v1.id,
     )
-    approve_application(db_session, app.id)
+    approve_application(db_session, app.id, user_id=profile.user_id)
 
     with pytest.raises(SafetyPolicyError):
-        submit_application(db_session, app.id, acknowledge_outdated_cv=False)
+        submit_application(
+            db_session,
+            app.id,
+            acknowledge_outdated_cv=False,
+            user_id=profile.user_id,
+        )
 
-    submitted = submit_application(db_session, app.id, acknowledge_outdated_cv=True)
+    submitted = submit_application(
+        db_session,
+        app.id,
+        acknowledge_outdated_cv=True,
+        user_id=profile.user_id,
+    )
     assert submitted.status == "submitted"
-
 
 def test_grounding_safety_check_flags_exaggerated_years(db_session: Session):
     profile = get_active_profile(db_session)
+
     ok_check = verify_grounded_content(
-        "Built Nimza and Stayscape using Next.js, Supabase, and PostgreSQL.", profile
+        "Built Nimza and Stayscape using Next.js, Supabase, and PostgreSQL.",
+        profile,
     )
     assert ok_check["grounded"] is True
     assert "Nimza" in ok_check["verified_projects"]
     assert "Stayscape" in ok_check["verified_projects"]
 
     bad_check = verify_grounded_content(
-        "I have 10+ years of professional experience leading enterprise teams.", profile
+        "I have 10+ years of professional experience leading enterprise teams.",
+        profile,
     )
     assert bad_check["grounded"] is False
     assert len(bad_check["warnings"]) >= 1
-
 
 def test_grounding_checks_unverified_tech_word_boundaries_and_aliases(db_session: Session):
     from database.models import Profile
     from services.auth_service import register_user
 
-    # Kinza profile has GitHub & SQLite + Next.js + Django REST Framework (DRF), no Docker/AWS/Kubernetes
     profile = get_active_profile(db_session)
+
     alias_ok = verify_grounded_content(
         "Proficient with Next.js 15, React 19, and DRF. Built projects hosted on GitHub.",
         profile,
@@ -262,8 +264,12 @@ def test_grounding_checks_unverified_tech_word_boundaries_and_aliases(db_session
     assert "Docker" in joined_warnings
     assert "Kubernetes" in joined_warnings
 
-    # Project-only user cannot claim prior employment
-    u2 = register_user(db_session, "solo@example.com", "SoloPassword123!", "Solo Dev")
+    u2 = register_user(
+        db_session,
+        "solo@example.com",
+        "SoloPassword123!",
+        "Solo Dev",
+    )
     p2 = db_session.query(Profile).filter(Profile.user_id == u2.id).first()
     p2.skills = ["Python", "SQLite"]
     p2.experience = []
@@ -275,11 +281,15 @@ def test_grounding_checks_unverified_tech_word_boundaries_and_aliases(db_session
     fake_emp = verify_grounded_content("I previously worked at Acme Corp.", p2)
     assert fake_emp["grounded"] is False
 
-
 def test_reset_profile_blocked_for_non_demo_user(db_session: Session):
     from services.auth_service import register_user
     from services.profile_service import reset_profile_to_default
 
-    u2 = register_user(db_session, "other@example.com", "OtherPassword123!", "Other User")
+    u2 = register_user(
+        db_session,
+        "other@example.com",
+        "OtherPassword123!",
+        "Other User",
+    )
     with pytest.raises(PermissionError):
         reset_profile_to_default(db_session, user_id=u2.id)

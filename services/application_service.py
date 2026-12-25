@@ -119,7 +119,7 @@ def create_application_draft(
 
 
 def get_application_detail(
-    db: Session, application_id: int, user_id: Optional[int] = None
+    db: Session, application_id: int, user_id: int
 ) -> Optional[Application]:
     """Fetch a single application with job, selected CV, and profile, scoped by user_id."""
     q = (
@@ -131,8 +131,7 @@ def get_application_detail(
         )
         .filter(Application.id == application_id)
     )
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     return q.first()
 
 
@@ -140,13 +139,12 @@ def select_application_cv(
     db: Session,
     application_id: int,
     cv_id: int,
+    user_id: int,
     reason: str = "Manual user CV selection",
-    user_id: Optional[int] = None,
 ) -> Optional[Application]:
     """Allow manual CV document selection override on a user's application."""
     q = db.query(Application).filter(Application.id == application_id)
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     app = q.first()
     if app is None:
         return None
@@ -178,17 +176,16 @@ def select_application_cv(
 def approve_application(
     db: Session,
     application_id: int,
+    user_id: int,
     customized_cv_markdown: Optional[str] = None,
     cover_letter: Optional[str] = None,
     application_answers: Optional[Dict[str, str]] = None,
     selected_cv_id: Optional[int] = None,
     notes: Optional[str] = None,
-    user_id: Optional[int] = None,
 ) -> Optional[Application]:
     """Approve a pending application (with optional final edits by user)."""
     q = db.query(Application).filter(Application.id == application_id)
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     app = q.first()
     if app is None:
         return None
@@ -277,8 +274,7 @@ def reject_application(
 ) -> Optional[Application]:
     """Withdraw/reject a drafted application so it is never submitted."""
     q = db.query(Application).filter(Application.id == application_id)
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     app = q.first()
     if app is None:
         return None
@@ -315,8 +311,7 @@ def submit_application(
         .options(joinedload(Application.job))
         .filter(Application.id == application_id)
     )
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     app = q.first()
     if app is None:
         return None
@@ -397,8 +392,7 @@ def update_application_status(
 ) -> Optional[Application]:
     """Update lifecycle status (e.g., interviewing, offer, rejected, withdrawn)."""
     q = db.query(Application).filter(Application.id == application_id)
-    if user_id is not None:
-        q = q.filter(Application.user_id == user_id)
+    q = q.filter(Application.user_id == user_id)
     app = q.first()
     if app is None:
         return None
