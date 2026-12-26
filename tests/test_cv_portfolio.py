@@ -9,10 +9,13 @@ import pytest
 from api.main import create_app
 from config.settings import get_settings
 from database.session import init_db, reset_engine
+from integrations.ollama_client import OllamaClient
 
 
 @pytest.fixture()
-def client(tmp_path) -> TestClient:
+def client(tmp_path, monkeypatch) -> TestClient:
+    """Fast TestClient disabling live Ollama for deterministic CV/portfolio API tests."""
+    monkeypatch.setattr(OllamaClient, "is_configured", property(lambda self: False))
     settings = get_settings()
     settings.cv_storage_dir = str(tmp_path / "cvs")
     db_file = tmp_path / "test_cv_portfolio.db"

@@ -4,6 +4,7 @@ from typing import Any, Dict, Optional
 
 from sqlalchemy.orm import Session
 
+from config.settings import get_settings
 from database.models import Profile, User
 from database.session import _load_default_profile_data, seed_defaults
 from integrations.github_client import normalize_github_username
@@ -11,9 +12,13 @@ from services.audit_service import log_activity
 
 
 def resolve_user_id(db: Session, user_id: Optional[int] = None) -> int:
-    """Resolve an explicit user_id or fall back to the active/default seeded user."""
+    """Resolve an explicit user_id, or fall back to the active/default user in dev/tests only."""
     if user_id is not None:
         return int(user_id)
+    if get_settings().is_production:
+        raise RuntimeError(
+            "Explicit user_id is required in production (no implicit default-user fallback)."
+        )
     active_uid = (
         db.query(Profile.user_id)
         .filter(Profile.is_active.is_(True))
@@ -33,11 +38,16 @@ def resolve_user_id(db: Session, user_id: Optional[int] = None) -> int:
 def get_active_profile(db: Session, user_id: Optional[int] = None) -> Profile:
     """
     Return the active candidate profile for the given user.
-    If user_id is omitted and the database is empty, seeds default demo user & profile.
+    If user_id is omitted in dev/tests, returns the first active profile (seeding if empty).
+    In production, user_id must always be explicitly provided.
     If user_id is explicitly provided for a new user without a profile, creates an
     isolated blank profile (never leaks another user's data).
     """
     if user_id is None:
+        if get_settings().is_production:
+            raise RuntimeError(
+                "Explicit user_id is required in production (no implicit default-profile fallback)."
+            )
         existing_any = (
             db.query(Profile)
             .filter(Profile.is_active.is_(True))

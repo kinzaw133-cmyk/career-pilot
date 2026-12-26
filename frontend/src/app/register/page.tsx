@@ -78,7 +78,8 @@ export default function RegisterPage() {
         {error && (
           <div className="alert alert-error">
             <div>{error}</div>
-            {error.toLowerCase().includes("already registered") && (
+            {(error.toLowerCase().includes("already registered") ||
+              error.toLowerCase().includes("already exists")) && (
               <div style={{ marginTop: 8 }}>
                 <Link
                   href="/login"

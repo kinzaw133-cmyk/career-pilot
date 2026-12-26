@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
+from api.rate_limit import rate_limit_dependency
 from api.schemas import (
     JobAnalysisResponse,
     JobCreateRequest,
@@ -107,7 +108,10 @@ def patch_job_status(
     return JobResponse.model_validate(job)
 
 
-@router.post("/discover")
+@router.post(
+    "/discover",
+    dependencies=[Depends(rate_limit_dependency("job_discover", "ai_rate_limit_per_minute"))],
+)
 def discover_jobs_endpoint(
     payload: JobDiscoverRequest,
     current_user: User = Depends(get_current_user),

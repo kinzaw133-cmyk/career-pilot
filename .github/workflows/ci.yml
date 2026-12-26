@@ -1,0 +1,78 @@
+name: CareerPilot AI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend Compile & Tests
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      DEBUG: "false"
+      OLLAMA_ENABLED: "false"
+      SCHEDULER_ENABLED: "false"
+      AUTH_SECRET_KEY: ci-only-secret-key-at-least-32-characters-long
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Byte-compile Python modules
+        run: python -m compileall -q api agents automation config database integrations services scripts tests
+
+      - name: Run deterministic backend & security tests
+        run: |
+          pytest -v \
+            tests/test_database_and_safety.py \
+            tests/test_agents.py \
+            tests/test_extended_agents.py \
+            tests/test_automation_center.py \
+            tests/test_integrations.py \
+            tests/test_security_and_production.py
+
+  frontend:
+    name: Frontend Typecheck & Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Production Next.js build
+        run: npm run build

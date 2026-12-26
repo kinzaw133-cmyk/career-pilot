@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
+from api.rate_limit import rate_limit_dependency
 from api.schemas import (
     ApplicationApproveRequest,
     ApplicationPrepareRequest,
@@ -49,11 +50,14 @@ def _safe_filename(value: str, fallback: str = "document") -> str:
 def get_applications(
     status: Optional[str] = Query(default=None),
     limit: int = Query(default=100, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> List[ApplicationResponse]:
     """List applications for current_user ordered by newest first."""
-    apps = list_applications(db, status=status, limit=limit, user_id=current_user.id)
+    apps = list_applications(
+        db, status=status, limit=limit, offset=offset, user_id=current_user.id
+    )
     return [ApplicationResponse.model_validate(a) for a in apps]
 
 
@@ -72,7 +76,11 @@ def get_application(
     return ApplicationResponse.model_validate(app)
 
 
-@router.post("/preview", response_model=CustomCVPreviewResponse)
+@router.post(
+    "/preview",
+    response_model=CustomCVPreviewResponse,
+    dependencies=[Depends(rate_limit_dependency("cv_preview", "ai_rate_limit_per_minute"))],
+)
 def preview_custom_cv(
     payload: CustomCVPreviewRequest,
     current_user: User = Depends(get_current_user),

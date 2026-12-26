@@ -102,7 +102,9 @@ def test_eight_category_classification_and_notifications(client: TestClient):
     assert mark_all["marked_read"] == len(remaining)
 
 
-def test_thread_history_duplicate_reply_prevention_and_controlled_automation(client: TestClient):
+def test_thread_history_duplicate_reply_prevention_and_controlled_automation(
+    client: TestClient, monkeypatch
+):
     with SessionLocal() as db:
         profile = get_active_profile(db)
         job, _ = upsert_discovered_job(
@@ -189,7 +191,7 @@ def test_thread_history_duplicate_reply_prevention_and_controlled_automation(cli
         with pytest.raises(SafetyPolicyError):
             approve_and_send_reply(db, invite_msg.id, auto_triggered=True)
 
-        # Routine application confirmation IS permitted when rule enabled
+        # Routine application confirmation stays draft when email_mode is approve_before_sending or Gmail is disconnected
         routine_msg, _ = ingest_message(
             db,
             {
@@ -200,10 +202,36 @@ def test_thread_history_duplicate_reply_prevention_and_controlled_automation(cli
         )
         from agents.communication_agent import process_recruiter_message
 
+        unconnected_routine = process_recruiter_message(db, routine_msg.id)
+        assert unconnected_routine.classification == "application_confirmation"
+        assert unconnected_routine.status == "draft_pending_approval"
+        assert unconnected_routine.auto_sent is False
+
+        # Routine application confirmation IS auto-sent when controlled_auto_send is enabled AND Gmail is connected
+        rule.config = {**(rule.config or {}), "email_mode": "controlled_auto_send"}
+        db.commit()
+
+        sent_calls = []
+
+        class _FakeConnectedGmail:
+            is_configured = True
+
+            def fetch_thread_messages(self, thread_id):
+                return []
+
+            def send_reply(self, to, subject, body, thread_id=None, **kwargs):
+                sent_calls.append({"to": to, "subject": subject, "body": body})
+                return {"sent": True, "id": "fake-sent-1"}
+
+        monkeypatch.setattr(
+            "agents.communication_agent.get_user_gmail_client",
+            lambda _db, _uid: _FakeConnectedGmail(),
+        )
         processed_routine = process_recruiter_message(db, routine_msg.id)
         assert processed_routine.classification == "application_confirmation"
         assert processed_routine.status == "sent"
         assert processed_routine.auto_sent is True
+        assert len(sent_calls) == 1
 
 
 def test_calendar_conflict_check_before_confirming_interview(client: TestClient):

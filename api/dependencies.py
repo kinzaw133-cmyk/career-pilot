@@ -46,3 +46,13 @@ def get_current_user(
 
     set_postgres_rls_user(db, user.id)
     return user
+
+
+def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """Restrict access strictly to authenticated users with the 'admin' role."""
+    if getattr(current_user, "role", "user") != "admin":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Administrator privileges required.",
+        )
+    return current_user

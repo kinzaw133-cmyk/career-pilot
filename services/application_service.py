@@ -36,6 +36,10 @@ def create_application_draft(
 ) -> Application:
     """Create a grounded application draft pending explicit user approval."""
     uid = profile.user_id
+    if job.user_id != uid:
+        raise ValueError(
+            f"Cross-tenant application draft blocked: job #{job.id} does not belong to user #{uid}."
+        )
     is_dup, reason, existing_id = check_duplicate_application(
         db, job, profile.id, user_id=uid
     )
@@ -422,6 +426,7 @@ def list_applications(
     user_id: int,
     status: Optional[str] = None,
     limit: int = 100,
+    offset: int = 0,
 ) -> List[Application]:
     """List applications eagerly joined with Job and selected CV, scoped per user."""
     query = (
@@ -436,6 +441,7 @@ def list_applications(
         query = query.filter(Application.status == status)
     return (
         query.order_by(Application.created_at.desc(), Application.id.desc())
+        .offset(max(0, offset))
         .limit(limit)
         .all()
     )

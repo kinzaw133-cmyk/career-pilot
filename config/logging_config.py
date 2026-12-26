@@ -4,8 +4,34 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 import re
+import sys
 
 from config.settings import get_settings
+
+
+class _SafeStreamHandler(logging.StreamHandler):
+    """StreamHandler that resolves sys.stderr dynamically and skips closed streams safely."""
+
+    def emit(self, record: logging.LogRecord) -> None:
+        stream = sys.stderr
+        if stream is None or getattr(stream, "closed", False):
+            return
+        self.stream = stream
+        try:
+            super().emit(record)
+        except ValueError:
+            # Guard against teardown race if pytest closes captured stderr mid-emit
+            return
+
+    def flush(self) -> None:
+        stream = sys.stderr
+        if stream is None or getattr(stream, "closed", False):
+            return
+        self.stream = stream
+        try:
+            super().flush()
+        except ValueError:
+            return
 
 
 class SecretRedactingFilter(logging.Filter):
@@ -14,14 +40,22 @@ class SecretRedactingFilter(logging.Filter):
     _patterns = [
         (re.compile(r"sk-[A-Za-z0-9_\-]{12,}"), "sk-***REDACTED***"),
         (re.compile(r"Bearer\s+[A-Za-z0-9\-._~+/]+=*"), "Bearer ***REDACTED***"),
+        (re.compile(r"\b(?:ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b"), "ghp_***REDACTED***"),
+        (re.compile(r"\bAIza[A-Za-z0-9_\-]{20,}\b"), "AIza***REDACTED***"),
+        (re.compile(r"(postgres(?:ql)?(?:\+\w+)?://[^:\s]+:)([^@\s]+)(@)"), r"\1***REDACTED***\3"),
     ]
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.msg, str):
-            msg = record.msg
-            for pattern, replacement in self._patterns:
-                msg = pattern.sub(replacement, msg)
-            record.msg = msg
+        try:
+            rendered = record.getMessage()
+        except Exception:
+            rendered = str(record.msg)
+        redacted = rendered
+        for pattern, replacement in self._patterns:
+            redacted = pattern.sub(replacement, redacted)
+        if redacted != rendered:
+            record.msg = redacted
+            record.args = ()
         return True
 
 
@@ -41,7 +75,7 @@ def setup_logging() -> logging.Logger:
     )
     redactor = SecretRedactingFilter()
 
-    console_handler = logging.StreamHandler()
+    console_handler = _SafeStreamHandler()
     console_handler.setLevel(log_level)
     console_handler.setFormatter(formatter)
     console_handler.addFilter(redactor)

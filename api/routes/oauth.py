@@ -1,6 +1,7 @@
 """Per-user Google OAuth 2.0 endpoints for connecting Gmail and Google Calendar."""
 
 from typing import Optional
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import RedirectResponse
@@ -39,6 +40,8 @@ def google_authorize_url(
     """Generate a Google OAuth 2.0 consent URL bound securely to current_user."""
     try:
         return get_google_authorize_url(user_id=current_user.id, redirect_uri=redirect_uri)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -58,7 +61,9 @@ def google_oauth_callback(
     if error:
         if format == "json":
             raise HTTPException(status_code=400, detail=f"Google OAuth denied: {error}")
-        return RedirectResponse(url=f"{frontend_settings}?google_oauth_error={error}")
+        return RedirectResponse(
+            url=f"{frontend_settings}?google_oauth_error={quote(str(error)[:200], safe='')}"
+        )
 
     if not code or not state:
         raise HTTPException(status_code=400, detail="Missing OAuth code or state parameter.")

@@ -76,7 +76,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
 
 
 def create_access_token(
-    user_id: int, email: str, expires_minutes: Optional[int] = None
+    user_id: int,
+    email: str,
+    expires_minutes: Optional[int] = None,
+    role: str = "user",
 ) -> str:
     """Create an HS256-signed JWT access token."""
     settings = get_settings()
@@ -86,6 +89,7 @@ def create_access_token(
     payload = {
         "sub": str(user_id),
         "email": email,
+        "role": role,
         "iat": int(now.timestamp()),
         "exp": int((now + timedelta(minutes=exp_mins)).timestamp()),
     }
@@ -282,10 +286,12 @@ def register_user(
 
     pw_hash = hash_password(password)
     clean_name = (full_name or normalized_email.split("@")[0]).strip()
+    role = "admin" if normalized_email in get_settings().admin_email_set else "user"
     user = User(
         email=normalized_email,
         password_hash=pw_hash,
         full_name=clean_name,
+        role=role,
         is_active=True,
         is_verified=True,
     )

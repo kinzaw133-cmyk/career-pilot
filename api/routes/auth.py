@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
+from api.rate_limit import rate_limit_dependency
 from api.schemas import (
     AuthTokenResponse,
     OnboardingRequest,
@@ -25,7 +26,12 @@ from services.profile_service import get_active_profile, update_profile
 router = APIRouter(prefix="/api/auth", tags=["Authentication & Onboarding"])
 
 
-@router.post("/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=AuthTokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_dependency("auth", "auth_rate_limit_per_minute"))],
+)
 def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
     """Create a new isolated CareerPilot SaaS user account, profile, and JWT access token."""
     try:
@@ -38,9 +44,10 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> Aut
         )
     except AuthenticationError as exc:
         detail = str(exc)
+        low = detail.lower()
         code = (
             status.HTTP_409_CONFLICT
-            if "already registered" in detail.lower()
+            if ("already exists" in low or "already registered" in low)
             else status.HTTP_400_BAD_REQUEST
         )
         raise HTTPException(status_code=code, detail=detail) from exc
@@ -69,7 +76,7 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> Aut
         initial_updates["onboarding_completed"] = True
 
     profile = update_profile(db, initial_updates, user_id=user.id)
-    token = create_access_token(user_id=user.id, email=user.email)
+    token = create_access_token(user_id=user.id, email=user.email, role=user.role)
     return AuthTokenResponse(
         access_token=token,
         user=UserResponse.model_validate(user),
@@ -77,7 +84,11 @@ def register(payload: UserRegisterRequest, db: Session = Depends(get_db)) -> Aut
     )
 
 
-@router.post("/login", response_model=AuthTokenResponse)
+@router.post(
+    "/login",
+    response_model=AuthTokenResponse,
+    dependencies=[Depends(rate_limit_dependency("auth", "auth_rate_limit_per_minute"))],
+)
 def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> AuthTokenResponse:
     """Authenticate with email and password and issue a Bearer JWT token."""
     try:
@@ -91,7 +102,7 @@ def login(payload: UserLoginRequest, db: Session = Depends(get_db)) -> AuthToken
 
     set_postgres_rls_user(db, user.id)
     profile = get_active_profile(db, user_id=user.id)
-    token = create_access_token(user_id=user.id, email=user.email)
+    token = create_access_token(user_id=user.id, email=user.email, role=user.role)
     return AuthTokenResponse(
         access_token=token,
         user=UserResponse.model_validate(user),
@@ -105,7 +116,9 @@ def get_me(
 ) -> AuthTokenResponse:
     """Return the authenticated user, refreshed profile, and fresh access token."""
     profile = get_active_profile(db, user_id=current_user.id)
-    token = create_access_token(user_id=current_user.id, email=current_user.email)
+    token = create_access_token(
+        user_id=current_user.id, email=current_user.email, role=current_user.role
+    )
     return AuthTokenResponse(
         access_token=token,
         user=UserResponse.model_validate(current_user),

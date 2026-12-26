@@ -2,11 +2,14 @@
 
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
+from api.dependencies import require_admin
 from api.schemas import HealthResponse
 from config.settings import get_settings
-from database.session import check_db_health
+from database.models import Application, Job, User
+from database.session import check_db_health, get_db
 from integrations.ollama_client import OllamaClient
 
 router = APIRouter(prefix="/api", tags=["Health"])
@@ -30,35 +33,42 @@ def health_check() -> HealthResponse:
     gmail_creds_exist = Path(settings.google_client_secrets_file).exists()
     google_token_exist = Path(settings.google_token_file).exists()
 
+    integrations = {
+        "llm_provider": "ollama",
+        "ollama_enabled": settings.ollama_enabled,
+        "ollama_local_only": ollama_status["local_only"],
+        "ollama_configured": settings.ollama_configured,
+        "ollama_model": settings.ollama_model,
+        "ollama_resolved_model": ollama_status["resolved_model"],
+        "ollama_fallback_model": settings.ollama_fallback_model,
+        "ollama_reachable": ollama_status["available"],
+        "ollama_primary_model_ready": ollama_status["primary_model_ready"],
+        "ollama_cloud_enabled": ollama_status["cloud_enabled"],
+        "ollama_cloud_configured": ollama_status["cloud_configured"],
+        "ollama_cloud_model": ollama_status["cloud_model"],
+        "gmail_enabled": settings.gmail_enabled,
+        "google_calendar_enabled": settings.google_calendar_enabled,
+        "scheduler_enabled": settings.scheduler_enabled,
+        "scheduler_running": scheduler_running,
+    }
+    if not settings.is_production:
+        integrations.update(
+            {
+                "ollama_base_url": settings.ollama_base_url,
+                "ollama_installed_models": ollama_status["installed_models"],
+                "ollama_models_dir": settings.ollama_models_dir,
+                "ollama_error": ollama_status["error"],
+                "google_credentials_present": gmail_creds_exist,
+                "google_token_present": google_token_exist,
+            }
+        )
+
     return HealthResponse(
         status="ok" if db_health.get("status") == "healthy" else "degraded",
         app_name=settings.app_name,
         environment=settings.app_env,
         database=db_health,
-        integrations={
-            "llm_provider": "ollama",
-            "ollama_enabled": settings.ollama_enabled,
-            "ollama_local_only": ollama_status["local_only"],
-            "ollama_configured": settings.ollama_configured,
-            "ollama_base_url": settings.ollama_base_url,
-            "ollama_model": settings.ollama_model,
-            "ollama_resolved_model": ollama_status["resolved_model"],
-            "ollama_fallback_model": settings.ollama_fallback_model,
-            "ollama_reachable": ollama_status["available"],
-            "ollama_primary_model_ready": ollama_status["primary_model_ready"],
-            "ollama_installed_models": ollama_status["installed_models"],
-            "ollama_models_dir": settings.ollama_models_dir,
-            "ollama_cloud_enabled": ollama_status["cloud_enabled"],
-            "ollama_cloud_configured": ollama_status["cloud_configured"],
-            "ollama_cloud_model": ollama_status["cloud_model"],
-            "ollama_error": ollama_status["error"],
-            "gmail_enabled": settings.gmail_enabled,
-            "google_calendar_enabled": settings.google_calendar_enabled,
-            "google_credentials_present": gmail_creds_exist,
-            "google_token_present": google_token_exist,
-            "scheduler_enabled": settings.scheduler_enabled,
-            "scheduler_running": scheduler_running,
-        },
+        integrations=integrations,
         safety={
             "require_application_approval": settings.require_application_approval,
             "require_message_approval": settings.require_message_approval,
@@ -67,3 +77,17 @@ def health_check() -> HealthResponse:
             "playwright_respect_robots": settings.playwright_respect_robots,
         },
     )
+
+
+@router.get("/admin/overview")
+def admin_overview(
+    _admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> dict:
+    """Return aggregate non-PII platform counts restricted strictly to admin users."""
+    return {
+        "total_users": db.query(User).count(),
+        "active_users": db.query(User).filter(User.is_active.is_(True)).count(),
+        "total_jobs": db.query(Job).count(),
+        "total_applications": db.query(Application).count(),
+    }

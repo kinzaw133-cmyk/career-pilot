@@ -47,6 +47,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshAuth();
   }, [refreshAuth]);
 
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      setStoredToken(null);
+      setUser(null);
+      setProfile(null);
+      setLoading(false);
+    };
+    window.addEventListener("careerpilot:unauthorized", handleUnauthorized);
+    return () => {
+      window.removeEventListener("careerpilot:unauthorized", handleUnauthorized);
+    };
+  }, []);
+
   const login = async (email: string, password: string) => {
     const res = await api.login(email, password);
     setStoredToken(res.access_token);

@@ -436,7 +436,7 @@ def sync_github_repositories(
     profile = get_active_profile(db, user_id=user_id)
     uid = profile.user_id
     target_user = (username or profile.github_username or "").strip()
-    if not target_user and uid == 1:
+    if not target_user and uid == 1 and not get_settings().is_production:
         target_user = get_settings().github_username
     if not target_user:
         return {

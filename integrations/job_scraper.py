@@ -5,6 +5,7 @@ import json
 import logging
 from pathlib import Path
 import re
+import time
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote_plus
 
@@ -225,6 +226,38 @@ class JobScraper:
         self.settings = get_settings()
         self.headers = {"User-Agent": self.settings.job_scraper_user_agent}
 
+    def _http_get_with_retry(
+        self,
+        url: str,
+        params: Optional[Dict[str, Any]] = None,
+        timeout: float = 15.0,
+        max_attempts: int = 2,
+        backoff_seconds: float = 0.4,
+    ) -> httpx.Response:
+        """Perform an HTTP GET with bounded retry/backoff on transient errors (429/5xx/network)."""
+        last_exc: Optional[Exception] = None
+        for attempt in range(max_attempts):
+            try:
+                with httpx.Client(timeout=timeout, headers=self.headers) as client:
+                    resp = client.get(url, params=params)
+                status_code = getattr(resp, "status_code", 200)
+                if status_code in (429, 500, 502, 503, 504) and attempt < max_attempts - 1:
+                    time.sleep(backoff_seconds * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+                return resp
+            except httpx.TransportError as exc:
+                last_exc = exc
+                if attempt < max_attempts - 1:
+                    time.sleep(backoff_seconds * (attempt + 1))
+                    continue
+                raise
+            except httpx.HTTPStatusError as exc:
+                last_exc = exc
+                raise
+        assert last_exc is not None
+        raise last_exc
+
     def fetch_sample_jobs(self, limit: int = 10) -> List[Dict[str, Any]]:
         """Load local sample jobs for reliable testing and demo mode."""
         path = Path(self.settings.sample_jobs_path)
@@ -240,10 +273,8 @@ class JobScraper:
         """Fetch public remote jobs from Remotive API."""
         url = f"https://remotive.com/api/remote-jobs?search={quote_plus(query)}&limit={limit}"
         try:
-            with httpx.Client(timeout=15.0, headers=self.headers) as client:
-                resp = client.get(url)
-                resp.raise_for_status()
-                payload = resp.json()
+            resp = self._http_get_with_retry(url, timeout=15.0)
+            payload = resp.json()
         except Exception as exc:
             logger.warning("Remotive API request failed: %s", exc)
             return []
@@ -287,10 +318,8 @@ class JobScraper:
         """Fetch public jobs from Arbeitnow API and filter by query/remote."""
         url = "https://www.arbeitnow.com/api/job-board-api"
         try:
-            with httpx.Client(timeout=15.0, headers=self.headers) as client:
-                resp = client.get(url)
-                resp.raise_for_status()
-                payload = resp.json()
+            resp = self._http_get_with_retry(url, timeout=15.0)
+            payload = resp.json()
         except Exception as exc:
             logger.warning("Arbeitnow API request failed: %s", exc)
             return []
@@ -341,10 +370,8 @@ class JobScraper:
         url = "https://jobicy.com/api/v2/remote-jobs"
         params = {"count": max(1, min(limit, 50)), "tag": query.split()[0] if query.strip() else "developer"}
         try:
-            with httpx.Client(timeout=15.0, headers=self.headers) as client:
-                resp = client.get(url, params=params)
-                resp.raise_for_status()
-                payload = resp.json()
+            resp = self._http_get_with_retry(url, params=params, timeout=15.0)
+            payload = resp.json()
         except Exception as exc:
             logger.warning("Jobicy API request failed: %s", exc)
             return []

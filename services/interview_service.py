@@ -30,6 +30,15 @@ def create_interview(
     """Create a user-scoped proposed or scheduled interview record."""
     app = db.query(Application).filter(Application.id == application_id).first()
     uid = user_id if user_id is not None else (app.user_id if app else resolve_user_id(db))
+    if app is not None:
+        if app.user_id != uid:
+            raise ValueError(
+                f"Cross-tenant interview blocked: application #{application_id} does not belong to user #{uid}."
+            )
+        if app.job_id != job_id:
+            raise ValueError(
+                f"Interview mismatch: job #{job_id} does not match application #{application_id}."
+            )
 
     interview = Interview(
         user_id=uid,

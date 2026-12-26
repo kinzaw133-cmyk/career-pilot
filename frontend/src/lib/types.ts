@@ -2,6 +2,7 @@ export interface UserInfo {
   id: number;
   email: string;
   full_name: string;
+  role?: string;
   is_active: boolean;
   is_verified: boolean;
   created_at: string;

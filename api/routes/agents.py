@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from api.dependencies import get_current_user
+from api.rate_limit import rate_limit_dependency
 from api.schemas import (
     ActivityLogResponse,
     AutomationRuleResponse,
@@ -20,7 +21,10 @@ from services.auth_service import seed_user_automation_rules
 router = APIRouter(prefix="/api/agents", tags=["Agents & Automation"])
 
 
-@router.post("/orchestrate")
+@router.post(
+    "/orchestrate",
+    dependencies=[Depends(rate_limit_dependency("ai_orchestrate", "ai_rate_limit_per_minute"))],
+)
 def run_orchestration(
     payload: OrchestrateRequest,
     current_user: User = Depends(get_current_user),

@@ -5,6 +5,8 @@ Revises: 0002_email_intelligence_upgrade
 Create Date: 2026-12-18
 """
 
+import logging
+import secrets
 from typing import Sequence, Union
 
 from alembic import op
@@ -71,11 +73,26 @@ def upgrade() -> None:
         )
         op.create_index("ix_user_oauth_tokens_user_id", "user_oauth_tokens", ["user_id"])
 
-    # Ensure at least one fallback owner user exists if migrating pre-existing single-user rows
+    # Only create a fallback owner if pre-existing legacy rows actually need user_id backfill.
+    # On a fresh empty database (including fresh production deploys), create NO demo users.
+    tables_needing_owner = []
+    for table in TENANT_TABLES:
+        if table not in existing_tables:
+            continue
+        cols = {c["name"] for c in inspector.get_columns(table)}
+        if "user_id" not in cols:
+            if bind.execute(text(f"SELECT 1 FROM {table} LIMIT 1")).first() is not None:
+                tables_needing_owner.append(table)
+        elif (
+            bind.execute(text(f"SELECT 1 FROM {table} WHERE user_id IS NULL LIMIT 1")).first()
+            is not None
+        ):
+            tables_needing_owner.append(table)
+
     default_user_id = bind.execute(text("SELECT id FROM users ORDER BY id ASC LIMIT 1")).scalar()
-    if default_user_id is None:
-        profile_email = "kinzaw133@gmail.com"
-        profile_name = "Kinza Noor"
+    if default_user_id is None and tables_needing_owner:
+        profile_email = "legacy-owner@localhost.invalid"
+        profile_name = "Legacy Account Owner"
         if "profiles" in existing_tables:
             row = bind.execute(text("SELECT email, full_name FROM profiles ORDER BY id ASC LIMIT 1")).first()
             if row:
@@ -88,13 +105,19 @@ def upgrade() -> None:
             ),
             {
                 "email": profile_email,
-                "pw": hash_password("CareerPilotDemo123!"),
+                "pw": hash_password(secrets.token_urlsafe(32)),
                 "name": profile_name,
                 "active": True,
                 "verified": True,
             },
         )
         default_user_id = bind.execute(text("SELECT id FROM users ORDER BY id ASC LIMIT 1")).scalar()
+        logging.getLogger("alembic.runtime.migration").warning(
+            "Created legacy owner user (%s) with a random password to backfill pre-existing rows "
+            "in %s; reset credentials before sign-in.",
+            profile_email,
+            ", ".join(tables_needing_owner),
+        )
 
     # Add user_id to every tenant-scoped table cleanly
     for table in TENANT_TABLES:
@@ -104,10 +127,11 @@ def upgrade() -> None:
         if "user_id" not in cols:
             with op.batch_alter_table(table) as batch_op:
                 batch_op.add_column(sa.Column("user_id", PKType, nullable=True))
-            bind.execute(
-                text(f"UPDATE {table} SET user_id = :uid WHERE user_id IS NULL"),
-                {"uid": default_user_id},
-            )
+            if default_user_id is not None and table in tables_needing_owner:
+                bind.execute(
+                    text(f"UPDATE {table} SET user_id = :uid WHERE user_id IS NULL"),
+                    {"uid": default_user_id},
+                )
             with op.batch_alter_table(table) as batch_op:
                 batch_op.alter_column("user_id", existing_type=PKType, nullable=False)
                 batch_op.create_foreign_key(

@@ -1,0 +1,58 @@
+# Render Blueprint for CareerPilot AI FastAPI backend (compatible with Vercel frontend)
+# Set secret env vars in the Render dashboard — NEVER commit real secrets here.
+services:
+  - type: web
+    name: careerpilot-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /api/health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: ENFORCE_PRODUCTION_SECRET
+        value: "true"
+      - key: AUTH_SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false # Render/Supabase PostgreSQL URI (postgres://, postgresql://, or postgresql+psycopg://)
+      - key: FRONTEND_URL
+        value: https://career-pilot6.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: ^https://career-pilot[a-z0-9-]*\.vercel\.app$
+      - key: ADMIN_EMAILS
+        sync: false
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: AUTH_RATE_LIMIT_PER_MINUTE
+        value: "20"
+      - key: AI_RATE_LIMIT_PER_MINUTE
+        value: "30"
+      - key: OLLAMA_ENABLED
+        value: "false" # Enable only when a reachable Ollama host or Ollama Cloud key is configured
+      - key: OLLAMA_BASE_URL
+        sync: false
+      - key: OLLAMA_MODEL
+        value: qwen2.5
+      - key: OLLAMA_CLOUD_ENABLED
+        value: "false"
+      - key: OLLAMA_LOCAL_ONLY
+        value: "true"
+      - key: OLLAMA_API_KEY
+        sync: false
+      - key: SCHEDULER_ENABLED
+        value: "false" # Keep false on free/multi-instance web workers; run dedicated worker if needed
+      - key: REQUIRE_APPLICATION_APPROVAL
+        value: "true"
+      - key: REQUIRE_MESSAGE_APPROVAL
+        value: "true"
+      - key: AUTO_APPLY_MAX_PER_DAY
+        value: "0"
+      - key: STRICT_NO_FABRICATION
+        value: "true"
+      - key: GITHUB_USERNAME
+        value: kinzaw133-cmyk
+      - key: GITHUB_TOKEN
+        sync: false

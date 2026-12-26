@@ -37,6 +37,13 @@ class Settings(BaseSettings):
     auth_secret_key: str = "dev-only-change-in-production-careerpilot-secret"
     auth_token_expire_minutes: int = 1440
     supabase_jwt_secret: str = ""
+    admin_emails: str = ""
+    enforce_production_secret: bool = True
+
+    # Rate Limiting (in-memory single-instance; use Redis store when scaling horizontally)
+    rate_limit_enabled: bool = True
+    auth_rate_limit_per_minute: int = 20
+    ai_rate_limit_per_minute: int = 30
 
     # Database
     database_url: str = Field(
@@ -109,6 +116,16 @@ class Settings(BaseSettings):
     default_profile_path: str = str(BASE_DIR / "config" / "sample_profile.json")
     sample_jobs_path: str = str(BASE_DIR / "config" / "sample_jobs.json")
 
+    @field_validator("database_url")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        url = (v or "").strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url[len("postgresql://") :]
+        return url
+
     @field_validator("ollama_temperature")
     @classmethod
     def validate_temperature(cls, v: float) -> float:
@@ -142,6 +159,29 @@ class Settings(BaseSettings):
     @property
     def is_postgres(self) -> bool:
         return self.database_url.startswith("postgresql")
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    @property
+    def admin_email_set(self) -> set[str]:
+        return {
+            item.strip().lower()
+            for item in str(self.admin_emails or "").split(",")
+            if item.strip()
+        }
+
+    def validate_production_security(self) -> None:
+        """Fail closed in production if default/weak JWT secret is still configured."""
+        is_default = self.auth_secret_key == "dev-only-change-in-production-careerpilot-secret"
+        too_short = len(self.auth_secret_key.strip()) < 32
+        if self.is_production and self.enforce_production_secret:
+            if is_default or too_short:
+                raise RuntimeError(
+                    "Insecure AUTH_SECRET_KEY configured for production. "
+                    "Set a random AUTH_SECRET_KEY of at least 32 characters."
+                )
 
     @property
     def ollama_models_dir(self) -> str:

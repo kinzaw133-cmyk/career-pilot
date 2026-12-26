@@ -13,6 +13,7 @@ from agents.communication_agent import process_recruiter_message
 from agents.followup_agent import scan_and_prepare_followups
 from agents.job_analyzer_agent import analyze_jobs_for_profile
 from agents.job_finder_agent import discover_jobs
+from config.settings import get_settings
 from database.models import Application, FollowUp, Interview, RecruiterMessage, User
 from database.session import db_session_scope, init_db
 from services.application_service import approve_application, submit_application
@@ -21,6 +22,8 @@ from services.interview_service import create_interview
 
 
 def seed_demo_data() -> None:
+    if get_settings().is_production:
+        raise RuntimeError("Refusing to seed demo data when APP_ENV=production.")
     init_db()
     with db_session_scope() as db:
         default_user = db.query(User).order_by(User.id.asc()).first()

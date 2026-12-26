@@ -7,7 +7,7 @@ import logging
 from pathlib import Path
 from typing import Generator, Optional
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -361,7 +361,13 @@ def _seed_baseline_cvs_and_repos(db: Session, profile: Profile) -> None:
 
 
 def seed_defaults(db: Session) -> None:
-    """Seed initial demo user, profile, baseline CVs, GitHub repos, and governance rules if empty."""
+    """Seed initial demo user, profile, baseline CVs, GitHub repos, and governance rules if empty.
+
+    Strictly disabled when APP_ENV=production.
+    """
+    if get_settings().is_production:
+        logger.info("Skipping demo data seeding in production environment.")
+        return
     data = _load_default_profile_data()
     default_email = (data.get("email") or "kinzaw133@gmail.com").strip().lower()
 
@@ -420,10 +426,33 @@ def seed_defaults(db: Session) -> None:
     db.commit()
 
 
+def _ensure_additive_columns(engine: Engine) -> None:
+    """Apply safe, strictly additive column upgrades for existing databases."""
+    inspector = inspect(engine)
+    if "users" in set(inspector.get_table_names()):
+        user_cols = {c["name"] for c in inspector.get_columns("users")}
+        if "role" not in user_cols:
+            with engine.begin() as conn:
+                conn.execute(
+                    text("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'")
+                )
+            logger.info("Added missing additive column users.role with default 'user'.")
+
+
 def init_db(engine: Optional[Engine] = None) -> None:
-    """Create database tables and ensure default demo user, profile, CVs, repos, and rules exist."""
+    """Create database tables and seed demo defaults for development and tests only.
+
+    In production (APP_ENV=production), database schema is managed by Alembic migrations
+    and demo seeding must never run.
+    """
+    if get_settings().is_production:
+        raise RuntimeError(
+            "init_db() must not be called in production. "
+            "Run Alembic migrations (`alembic upgrade head`) instead."
+        )
     target_engine = engine or get_engine()
     Base.metadata.create_all(bind=target_engine)
+    _ensure_additive_columns(target_engine)
     session_maker = sessionmaker(
         bind=target_engine, autocommit=False, autoflush=False, expire_on_commit=False
     )
@@ -441,4 +470,9 @@ def check_db_health() -> dict:
         return {"status": "healthy", "dialect": engine.dialect.name}
     except Exception as exc:
         logger.error("Database health check failed: %s", exc)
-        return {"status": "unhealthy", "error": str(exc)}
+        error_detail = (
+            "Database connectivity check failed."
+            if get_settings().is_production
+            else str(exc)
+        )
+        return {"status": "unhealthy", "error": error_detail}

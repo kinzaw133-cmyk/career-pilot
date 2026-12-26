@@ -50,7 +50,10 @@ def get_google_authorize_url(
 ) -> Dict[str, str]:
     """Generate a Google OAuth 2.0 consent URL bound cleanly to user_id via signed state."""
     settings = get_settings()
-    target_redirect = (redirect_uri or settings.google_oauth_redirect_uri).strip()
+    configured_redirect = settings.google_oauth_redirect_uri.strip()
+    if redirect_uri and redirect_uri.strip() != configured_redirect:
+        raise ValueError("Invalid OAuth redirect_uri: must match configured callback URL.")
+    target_redirect = configured_redirect
     state = create_signed_state({"user_id": user_id, "provider": "google"}, expires_minutes=15)
     flow = _build_flow(target_redirect)
     auth_url, _ = flow.authorization_url(
@@ -258,7 +261,7 @@ def get_user_gmail_client(db: Session, user_id: int):
     return GmailClient(
         token_json=token_json,
         on_token_refresh=make_token_refresh_callback(db, user_id) if token_json else None,
-        allow_local_file_fallback=(user_id == 1),
+        allow_local_file_fallback=(user_id == 1 and not get_settings().is_production),
     )
 
 
@@ -270,5 +273,5 @@ def get_user_calendar_client(db: Session, user_id: int):
     return GoogleCalendarClient(
         token_json=token_json,
         on_token_refresh=make_token_refresh_callback(db, user_id) if token_json else None,
-        allow_local_file_fallback=(user_id == 1),
+        allow_local_file_fallback=(user_id == 1 and not get_settings().is_production),
     )

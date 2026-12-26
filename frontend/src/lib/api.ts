@@ -19,10 +19,24 @@ import type {
   SchedulerStatus,
 } from "./types";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_USE_API_PROXY === "true"
-    ? ""
-    : process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_USE_API_PROXY === "true") {
+    return "";
+  }
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured) {
+    return configured;
+  }
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return "http://127.0.0.1:8000";
+    }
+    // On deployed domains, use same-origin /api/* so Vercel rewrites (BACKEND_API_URL) work without CORS.
+    return "";
+  }
+  return "http://127.0.0.1:8000";
+}
 
 export function normalizeGithubUsername(raw: string): string {
   let val = (raw || "").trim();
@@ -40,25 +54,70 @@ export function normalizeGithubUsername(raw: string): string {
   return val.replace(/^@+/, "").trim();
 }
 
-async function performFetch(url: string, init: RequestInit): Promise<Response> {
+function timeoutForUrl(url: string): number {
+  if (
+    url.includes("/preview") ||
+    url.includes("/orchestrate") ||
+    url.includes("/discover") ||
+    url.includes("/upload") ||
+    url.includes("/replace") ||
+    url.includes("/auto-apply")
+  ) {
+    return 120_000;
+  }
+  return 30_000;
+}
+
+async function performFetch(
+  url: string,
+  init: RequestInit,
+  timeoutMs?: number
+): Promise<Response> {
+  const controller = new AbortController();
+  const limitMs = timeoutMs ?? timeoutForUrl(url);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, limitMs);
+
+  const onCallerAbort = () => controller.abort();
+  if (init.signal) {
+    if (init.signal.aborted) {
+      clearTimeout(timer);
+      controller.abort();
+    } else {
+      init.signal.addEventListener("abort", onCallerAbort, { once: true });
+    }
+  }
+
   try {
-    return await fetch(url, init);
-  } catch {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } catch (err) {
+    if (timedOut || (err instanceof Error && err.name === "AbortError")) {
+      throw new Error(
+        `Request timed out after ${Math.round(limitMs / 1000)}s. Please try again or check that the backend is responsive.`
+      );
+    }
+    const apiBase = getApiBase();
     const target =
-      API_BASE || (typeof window !== "undefined" ? window.location.origin : "same-origin");
+      apiBase || (typeof window !== "undefined" ? window.location.origin : "same-origin");
     const host = typeof window !== "undefined" ? window.location.hostname : "";
     const isRemoteFrontend = host !== "" && host !== "localhost" && host !== "127.0.0.1";
-    const targetsLocalhost =
-      target.includes("127.0.0.1") || target.includes("localhost");
 
-    if (isRemoteFrontend && targetsLocalhost) {
+    if (isRemoteFrontend) {
       throw new Error(
-        `Cannot reach CareerPilot backend at ${target}. Make sure the local FastAPI server is running (python main.py) with local network permission enabled in your browser, OR deploy your FastAPI backend and set NEXT_PUBLIC_API_URL in Vercel Environment Variables.`
+        "CareerPilot is temporarily unable to reach the server. Please try again in a moment."
       );
     }
     throw new Error(
       `Cannot connect to CareerPilot backend at ${target}. Make sure the FastAPI server is running (python main.py).`
     );
+  } finally {
+    clearTimeout(timer);
+    if (init.signal) {
+      init.signal.removeEventListener("abort", onCallerAbort);
+    }
   }
 }
 
@@ -94,23 +153,42 @@ async function apiRequest<T>(
     }
   }
 
-  const resp = await performFetch(`${API_BASE}${path}`, {
+  const apiBase = getApiBase();
+  const resp = await performFetch(`${apiBase}${path}`, {
     ...options,
     headers,
   });
 
   if (resp.status === 401 && requireAuth) {
     setStoredToken(null);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("careerpilot:unauthorized"));
+    }
     throw new Error("Session expired or unauthorized. Please sign in again.");
   }
 
   if (!resp.ok) {
+    const contentType = resp.headers.get("content-type") || "";
+    const host = typeof window !== "undefined" ? window.location.hostname : "";
+    const isRemoteFrontend = host !== "" && host !== "localhost" && host !== "127.0.0.1";
+    if (
+      isRemoteFrontend &&
+      !apiBase &&
+      (resp.status === 404 || resp.status >= 502) &&
+      contentType.includes("text/html")
+    ) {
+      throw new Error(
+        "CareerPilot API server is not connected yet. Please try again once the backend service is live."
+      );
+    }
     let detail = `HTTP ${resp.status}`;
     try {
       const errJson = await resp.json();
       detail = errJson?.detail || JSON.stringify(errJson);
     } catch {
-      detail = await resp.text();
+      detail = contentType.includes("text/html")
+        ? `Request failed (HTTP ${resp.status})`
+        : await resp.text();
     }
     throw new Error(detail || `Request failed (${resp.status})`);
   }
@@ -120,7 +198,7 @@ async function apiRequest<T>(
 
 export async function downloadProtectedFile(path: string, fallbackName: string): Promise<void> {
   const token = getStoredToken();
-  const resp = await performFetch(`${API_BASE}${path}`, {
+  const resp = await performFetch(`${getApiBase()}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!resp.ok) {

@@ -126,12 +126,18 @@ def mark_notification_read(
 
 
 def mark_all_notifications_read(db: Session, user_id: Optional[int] = None) -> int:
-    """Mark all unread notifications for the user as read and return updated count."""
+    """Mark all unread notifications for the given user as read and return updated count."""
+    if user_id is None:
+        raise ValueError("user_id is required to mark notifications as read.")
     now = datetime.now(timezone.utc)
-    q = db.query(EmailNotification).filter(EmailNotification.is_read.is_(False))
-    if user_id is not None:
-        q = q.filter(EmailNotification.user_id == user_id)
-    unread = q.all()
+    unread = (
+        db.query(EmailNotification)
+        .filter(
+            EmailNotification.user_id == user_id,
+            EmailNotification.is_read.is_(False),
+        )
+        .all()
+    )
     for n in unread:
         n.is_read = True
         n.read_at = now

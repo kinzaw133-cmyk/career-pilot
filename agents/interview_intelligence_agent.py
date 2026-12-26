@@ -168,6 +168,9 @@ def evaluate_mock_answer(
     """Give grounded, truthful feedback on a mock interview response and mark progress."""
     profile = get_active_profile(db, user_id=user_id)
     uid = profile.user_id
+    job = db.query(Job).filter(Job.id == job_id, Job.user_id == uid).first()
+    if job is None:
+        return {"ok": False, "error": f"Job #{job_id} not found."}
     answer_clean = (user_answer or "").strip()
     words = [w for w in re.findall(r"[a-zA-Z0-9]+", answer_clean)]
     word_count = len(words)

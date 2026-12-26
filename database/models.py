@@ -39,6 +39,9 @@ class User(Base):
     email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(Text, nullable=False)
     full_name: Mapped[str] = mapped_column(Text, nullable=False)
+    role: Mapped[str] = mapped_column(
+        Text, nullable=False, default="user", server_default="user", index=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
     is_verified: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -277,6 +280,7 @@ class Job(Base):
     __tablename__ = "jobs"
     __table_args__ = (
         UniqueConstraint("user_id", "external_hash", name="uq_jobs_user_external_hash"),
+        Index("ix_jobs_user_status_discovered", "user_id", "status", "discovered_at"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -348,6 +352,7 @@ class JobAnalysis(Base):
     __tablename__ = "job_analyses"
     __table_args__ = (
         UniqueConstraint("job_id", "profile_id", name="uq_job_analysis_job_profile"),
+        Index("ix_job_analyses_user_score", "user_id", "compatibility_score"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -409,6 +414,9 @@ class Application(Base):
     """Per-user job application lifecycle with duplicate prevention, CV attachment, and approval gates."""
 
     __tablename__ = "applications"
+    __table_args__ = (
+        Index("ix_applications_user_status_created", "user_id", "status", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(
         PKType, Identity(always=False), primary_key=True, autoincrement=True
@@ -510,6 +518,7 @@ class RecruiterMessage(Base):
         UniqueConstraint(
             "user_id", "gmail_message_id", name="uq_recruiter_messages_user_gmail_id"
         ),
+        Index("ix_messages_user_status_received", "user_id", "status", "received_at"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -610,6 +619,9 @@ class EmailNotification(Base):
     """Per-user urgent and high-priority notifications surfaced from incoming recruiter emails."""
 
     __tablename__ = "email_notifications"
+    __table_args__ = (
+        Index("ix_notifications_user_read_created", "user_id", "is_read", "created_at"),
+    )
 
     id: Mapped[int] = mapped_column(
         PKType, Identity(always=False), primary_key=True, autoincrement=True
@@ -664,6 +676,7 @@ class Interview(Base):
         UniqueConstraint(
             "user_id", "calendar_event_id", name="uq_interviews_user_cal_event"
         ),
+        Index("ix_interviews_user_status_start", "user_id", "status", "scheduled_start"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -720,6 +733,9 @@ class FollowUp(Base):
     """Per-user follow-up reminders and draft messages for pending submitted applications."""
 
     __tablename__ = "follow_ups"
+    __table_args__ = (
+        Index("ix_followups_user_status_due", "user_id", "status", "due_at"),
+    )
 
     id: Mapped[int] = mapped_column(
         PKType, Identity(always=False), primary_key=True, autoincrement=True

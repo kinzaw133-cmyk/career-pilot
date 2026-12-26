@@ -27,11 +27,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = () => {
-    setEmail("kinzaw133@gmail.com");
-    setPassword("CareerPilotDemo123!");
-  };
-
   return (
     <div className="auth-shell">
       <div className="auth-card">
@@ -72,12 +67,14 @@ export default function LoginPage() {
             />
           </div>
 
-          <div className="row-actions" style={{ justifyContent: "space-between", marginTop: 18 }}>
-            <button type="submit" className="btn btn-primary" disabled={submitting}>
+          <div style={{ marginTop: 18 }}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              disabled={submitting}
+              style={{ width: "100%" }}
+            >
               {submitting ? "Signing in..." : "Sign In"}
-            </button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={fillDemo}>
-              Use Seeded Demo Account
             </button>
           </div>
         </form>

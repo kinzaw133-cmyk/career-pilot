@@ -74,6 +74,11 @@ def create_interview_endpoint(
         raise HTTPException(
             status_code=404, detail=f"Application #{payload.application_id} not found."
         )
+    if owned_app.job_id != payload.job_id:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Job #{payload.job_id} does not match application #{payload.application_id}.",
+        )
 
     calendar_event_id = None
     if payload.sync_to_calendar and payload.scheduled_start and payload.scheduled_end:
@@ -136,7 +141,7 @@ def evaluate_mock_interview_endpoint(
     """Evaluate a mock interview practice answer with grounded feedback and persist progress."""
     from agents.interview_intelligence_agent import evaluate_mock_answer
 
-    return evaluate_mock_answer(
+    res = evaluate_mock_answer(
         db=db,
         job_id=job_id,
         question_id=str(payload.get("question_id") or "custom"),
@@ -144,6 +149,9 @@ def evaluate_mock_interview_endpoint(
         user_answer=str(payload.get("user_answer") or ""),
         user_id=current_user.id,
     )
+    if not res.get("ok"):
+        raise HTTPException(status_code=404, detail=res.get("error", "Job not found."))
+    return res
 
 
 @router.patch("/{interview_id}", response_model=InterviewResponse)

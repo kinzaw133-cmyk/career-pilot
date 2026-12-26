@@ -349,7 +349,13 @@ def _split_top_sections(lines: List[str]) -> Dict[str, List[str]]:
 
 
 def _normalize_skill_display(sk: str) -> str:
-    clean = sk.strip(" •-*|.()")
+    clean = sk.strip(" •-*|.")
+    if clean.startswith("(") and clean.endswith(")"):
+        clean = clean[1:-1].strip()
+    elif clean.endswith(")") and "(" not in clean:
+        clean = clean[:-1].strip()
+    elif clean.startswith("(") and ")" not in clean:
+        clean = clean[1:].strip()
     if not clean:
         return ""
     key = canonical_skill_key(clean)
