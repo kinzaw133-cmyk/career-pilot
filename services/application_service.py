@@ -269,8 +269,8 @@ def approve_application(
 def reject_application(
     db: Session,
     application_id: int,
+    user_id: int,
     reason: str = "Rejected by user",
-    user_id: Optional[int] = None,
 ) -> Optional[Application]:
     """Withdraw/reject a drafted application so it is never submitted."""
     q = db.query(Application).filter(Application.id == application_id)
@@ -298,9 +298,9 @@ def reject_application(
 def submit_application(
     db: Session,
     application_id: int,
+    user_id: int,
     compatibility_score: Optional[float] = None,
     acknowledge_outdated_cv: bool = False,
-    user_id: Optional[int] = None,
 ) -> Optional[Application]:
     """
     Submit an application ONLY after explicit user approval or an explicitly
@@ -387,8 +387,8 @@ def update_application_status(
     db: Session,
     application_id: int,
     status: str,
+    user_id: int,
     notes: Optional[str] = None,
-    user_id: Optional[int] = None,
 ) -> Optional[Application]:
     """Update lifecycle status (e.g., interviewing, offer, rejected, withdrawn)."""
     q = db.query(Application).filter(Application.id == application_id)
@@ -419,17 +419,19 @@ def update_application_status(
 
 def list_applications(
     db: Session,
+    user_id: int,
     status: Optional[str] = None,
     limit: int = 100,
-    user_id: Optional[int] = None,
 ) -> List[Application]:
     """List applications eagerly joined with Job and selected CV, scoped per user."""
-    query = db.query(Application).options(
-        joinedload(Application.job),
-        joinedload(Application.selected_cv),
+    query = (
+        db.query(Application)
+        .options(
+            joinedload(Application.job),
+            joinedload(Application.selected_cv),
+        )
+        .filter(Application.user_id == user_id)
     )
-    if user_id is not None:
-        query = query.filter(Application.user_id == user_id)
     if status:
         query = query.filter(Application.status == status)
     return (

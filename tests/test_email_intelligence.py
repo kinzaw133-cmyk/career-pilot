@@ -112,7 +112,7 @@ def test_thread_history_duplicate_reply_prevention_and_controlled_automation(cli
         app = create_application_draft(
             db, job=job, profile=profile, customized_cv_markdown="CV", cover_letter="CL"
         )
-        approve_application(db, app.id)
+        approve_application(db, app.id, user_id=profile.user_id)
         app_id = app.id
 
     # Ingest two messages in same Gmail thread
@@ -216,7 +216,7 @@ def test_calendar_conflict_check_before_confirming_interview(client: TestClient)
         app = create_application_draft(
             db, job=job, profile=profile, customized_cv_markdown="CV", cover_letter="CL"
         )
-        approve_application(db, app.id)
+        approve_application(db, app.id, user_id=profile.user_id)
         app_id = app.id
 
     msg = client.post(

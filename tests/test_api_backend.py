@@ -138,7 +138,7 @@ def test_messages_interviews_and_rules_endpoints(client: TestClient):
         app = create_application_draft(
             db, job=job, profile=profile, customized_cv_markdown="CV", cover_letter="CL"
         )
-        approve_application(db, app.id)
+        approve_application(db, app.id, user_id=profile.user_id)
         app_id, job_id = app.id, job.id
 
     start = datetime.now(timezone.utc) + timedelta(days=2)

@@ -59,8 +59,8 @@ def test_followup_agent_detects_stale_application_via_orchestrator(db_session):
         sources=["sample"],
     )
     app = prepare_application_for_job(db_session, disc["discovered_job_ids"][0])
-    approve_application(db_session, app.id)
-    submit_application(db_session, app.id)
+    approve_application(db_session, app.id, user_id=app.user_id)
+    submit_application(db_session, app.id, user_id=app.user_id)
 
     # Backdate submitted_at & last_contact_at by 8 days
     stale_dt = datetime.now(timezone.utc) - timedelta(days=8)

@@ -293,3 +293,92 @@ def test_reset_profile_blocked_for_non_demo_user(db_session: Session):
     )
     with pytest.raises(PermissionError):
         reset_profile_to_default(db_session, user_id=u2.id)
+
+
+def test_application_service_requires_user_id_and_isolates_users(db_session: Session):
+    from services.application_service import (
+        approve_application,
+        get_application_detail,
+        list_applications,
+        reject_application,
+        select_application_cv,
+        submit_application,
+        update_application_status,
+    )
+    from services.auth_service import register_user
+
+    profile_a = get_active_profile(db_session)
+    user_b = register_user(
+        db_session,
+        "isolated.b@example.com",
+        "IsolatedPass123!",
+        "User B",
+    )
+    job_a, _ = upsert_discovered_job(
+        db_session,
+        {
+            "external_id": "iso-job-1",
+            "source": "sample",
+            "title": "Backend Engineer",
+            "company": "IsoCorp",
+        },
+        user_id=profile_a.user_id,
+    )
+    db_session.commit()
+    app_a = create_application_draft(
+        db_session,
+        job=job_a,
+        profile=profile_a,
+        customized_cv_markdown="CV",
+        cover_letter="CL",
+    )
+    cv_b = upload_and_parse_cv(
+        db_session,
+        original_filename="b_cv.txt",
+        file_bytes=b"User B Python",
+        role_focus="Python Developer",
+        user_id=user_b.id,
+    )
+
+    # All scoped operations must reject missing user_id via TypeError
+    with pytest.raises(TypeError):
+        list_applications(db_session)
+    with pytest.raises(TypeError):
+        reject_application(db_session, app_a.id)
+    with pytest.raises(TypeError):
+        submit_application(db_session, app_a.id)
+    with pytest.raises(TypeError):
+        update_application_status(db_session, app_a.id, "rejected")
+
+    # User B must not read, list, attach CV to, or mutate User A's application
+    assert list_applications(db_session, user_id=user_b.id) == []
+    assert len(list_applications(db_session, user_id=profile_a.user_id)) == 1
+    assert get_application_detail(db_session, app_a.id, user_id=user_b.id) is None
+    assert approve_application(db_session, app_a.id, user_id=user_b.id) is None
+    assert reject_application(db_session, app_a.id, user_id=user_b.id) is None
+    assert submit_application(db_session, app_a.id, user_id=user_b.id) is None
+    assert (
+        update_application_status(db_session, app_a.id, "rejected", user_id=user_b.id)
+        is None
+    )
+    assert select_application_cv(db_session, app_a.id, cv_b.id, user_id=user_b.id) is None
+
+    # User A cannot attach User B's CV either
+    with pytest.raises(SafetyPolicyError):
+        select_application_cv(
+            db_session, app_a.id, cv_b.id, user_id=profile_a.user_id
+        )
+    with pytest.raises(SafetyPolicyError):
+        approve_application(
+            db_session, app_a.id, user_id=profile_a.user_id, selected_cv_id=cv_b.id
+        )
+
+    # Owner can still update and reject normally
+    updated = update_application_status(
+        db_session, app_a.id, "assessment", user_id=profile_a.user_id
+    )
+    assert updated is not None and updated.status == "assessment"
+    rejected = reject_application(
+        db_session, app_a.id, user_id=profile_a.user_id, reason="Not pursuing"
+    )
+    assert rejected is not None and rejected.status == "withdrawn"
