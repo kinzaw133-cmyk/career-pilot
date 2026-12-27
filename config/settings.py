@@ -143,12 +143,16 @@ class Settings(BaseSettings):
 
     @property
     def cors_allowed_origins(self) -> List[str]:
-        base = {
-            "http://localhost:8000",
-            "http://127.0.0.1:8000",
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        }
+        base = set()
+        if not self.is_production:
+            base.update(
+                {
+                    "http://localhost:8000",
+                    "http://127.0.0.1:8000",
+                    "http://localhost:3000",
+                    "http://127.0.0.1:3000",
+                }
+            )
         for raw in (self.frontend_url, self.cors_origins):
             for item in str(raw or "").split(","):
                 cleaned = item.strip().rstrip("/")

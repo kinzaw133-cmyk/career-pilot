@@ -19,23 +19,45 @@ import type {
   SchedulerStatus,
 } from "./types";
 
+function isLocalBrowserHost(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const host = window.location.hostname;
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function isLocalApiUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      parsed.hostname === "localhost" ||
+      parsed.hostname === "127.0.0.1" ||
+      parsed.hostname === "::1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function getApiBase(): string {
   if (process.env.NEXT_PUBLIC_USE_API_PROXY === "true") {
     return "";
   }
-  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
-  if (configured) {
-    return configured;
-  }
+  const configured = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/$/, "");
   if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    if (host === "localhost" || host === "127.0.0.1") {
-      return "http://127.0.0.1:8000";
+    if (isLocalBrowserHost()) {
+      return configured || "http://127.0.0.1:8000";
     }
-    // On deployed domains, use same-origin /api/* so Vercel rewrites (BACKEND_API_URL) work without CORS.
+    // Production/deployed browsers always use the same-origin /api/* proxy (BACKEND_API_URL).
     return "";
   }
-  return "http://127.0.0.1:8000";
+  if (process.env.NODE_ENV === "production") {
+    return "";
+  }
+  return configured && !isLocalApiUrl(configured)
+    ? configured
+    : configured || "http://127.0.0.1:8000";
 }
 
 export function normalizeGithubUsername(raw: string): string {

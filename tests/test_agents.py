@@ -168,6 +168,12 @@ def test_langgraph_and_agents_use_ollama_qwen25(db_session, monkeypatch):
             )
         return FakeResp({"subject": "Follow-up", "draft_message": "Checking in politely."})
 
+    settings = get_settings()
+    monkeypatch.setattr(settings, "ollama_enabled", True)
+    monkeypatch.setattr(settings, "ollama_model", "qwen2.5")
+    monkeypatch.setattr(settings, "ollama_fallback_model", "llama3.2")
+    monkeypatch.setattr(settings, "ollama_base_url", "http://localhost:11434")
+    monkeypatch.setattr(settings, "ollama_local_only", True)
     monkeypatch.setattr(httpx.Client, "post", fake_ollama_post)
     from integrations.ollama_client import OllamaClient
 

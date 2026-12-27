@@ -993,6 +993,10 @@ def _ground_experience_entries(
     return grounded or list(heuristic_entries)
 
 
+def _normalize_project_key(value: str) -> str:
+    return _normalize_ws(re.sub(r"\s*[–—\-·|]\s*", " - ", value or ""))
+
+
 def _ground_project_entries(
     llm_raw: Any,
     heuristic_entries: List[Dict[str, Any]],
@@ -1000,7 +1004,16 @@ def _ground_project_entries(
     allowed_urls: List[str],
 ) -> List[Dict[str, Any]]:
     allowed_url_blob = " ".join(u.lower() for u in allowed_urls)
-    h_by_name = {_normalize_ws(p.get("name", "")): p for p in heuristic_entries if p.get("name")}
+    h_by_name: Dict[str, Dict[str, Any]] = {}
+    h_by_heading: Dict[str, Dict[str, Any]] = {}
+    for p in heuristic_entries:
+        p_name = p.get("name", "")
+        if p_name:
+            h_by_name.setdefault(_normalize_project_key(p_name), p)
+        p_heading = p.get("raw_heading", "")
+        if p_heading:
+            h_by_heading.setdefault(_normalize_project_key(p_heading), p)
+
     grounded: List[Dict[str, Any]] = []
     seen: set[str] = set()
 
@@ -1014,11 +1027,15 @@ def _ground_project_entries(
             name = str(entry.get("name") or "").strip()
             if not name or not _is_text_grounded(name, text_lower):
                 continue
-            n_key = _normalize_ws(name)
-            if n_key in seen:
+            n_key = _normalize_project_key(name)
+            # Exact name match takes priority over exact raw_heading match; no prefix matching
+            h_match = h_by_name.get(n_key) or h_by_heading.get(n_key)
+            canonical_name = (h_match or {}).get("name") or name
+            canonical_key = _normalize_project_key(canonical_name)
+            if canonical_key in seen:
                 continue
-            seen.add(n_key)
-            h_match = h_by_name.get(n_key)
+            seen.add(canonical_key)
+
             raw_stack = entry.get("tech_stack") or []
             safe_stack: List[str] = []
             seen_st: set[str] = set()
@@ -1048,20 +1065,21 @@ def _ground_project_entries(
             if not desc or not _is_text_grounded(desc, text_lower, min_overlap=0.5):
                 desc = (h_match or {}).get("description", "")
 
-            grounded.append(
-                {
-                    "name": name,
-                    "role": str(entry.get("role") or (h_match or {}).get("role") or "Developer").strip(),
-                    "tech_stack": safe_stack,
-                    "description": desc,
-                    "highlights": list((h_match or {}).get("highlights") or []),
-                    "url": safe_url,
-                    "live_url": safe_live,
-                }
-            )
+            record: Dict[str, Any] = {
+                "name": canonical_name,
+                "role": str(entry.get("role") or (h_match or {}).get("role") or "Developer").strip(),
+                "tech_stack": safe_stack,
+                "description": desc,
+                "highlights": list((h_match or {}).get("highlights") or []),
+                "url": safe_url,
+                "live_url": safe_live,
+            }
+            if h_match and h_match.get("raw_heading"):
+                record["raw_heading"] = h_match["raw_heading"]
+            grounded.append(record)
 
     for h_entry in heuristic_entries:
-        h_key = _normalize_ws(str(h_entry.get("name") or ""))
+        h_key = _normalize_project_key(str(h_entry.get("name") or ""))
         if h_key and h_key not in seen:
             seen.add(h_key)
             grounded.append(h_entry)

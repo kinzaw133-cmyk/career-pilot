@@ -533,3 +533,133 @@ def test_edited_cv_sections_persist_to_profile_without_mutating_original(client:
     assert prof["experience"] == []
     # Preserved original DOCX bytes remain byte-for-byte identical
     assert stored_path.read_bytes() == raw_docx
+
+
+def test_ground_project_entries_merges_exact_raw_heading_and_preserves_metadata():
+    from integrations.document_parser import _ground_project_entries
+
+    cv_text = (
+        "HirePulse - Django Job Tracker\n"
+        "Role: Backend Developer\n"
+        "Tech Stack: Python, Django, DRF, PostgreSQL\n"
+        "Built REST APIs for job tracking.\n"
+        "Implemented filtering and JWT authentication.\n"
+        "https://github.com/amnatariq-dev/hirepulse\n"
+        "https://hirepulse.vercel.app\n"
+    )
+    heuristic_entries = [
+        {
+            "name": "HirePulse",
+            "raw_heading": "HirePulse - Django Job Tracker",
+            "role": "Backend Developer",
+            "tech_stack": ["Python", "Django REST Framework (DRF)", "PostgreSQL"],
+            "description": "Django Job Tracker. Built REST APIs for job tracking.",
+            "highlights": ["Implemented filtering and JWT authentication."],
+            "url": "https://github.com/amnatariq-dev/hirepulse",
+            "live_url": "https://hirepulse.vercel.app",
+        }
+    ]
+    llm_raw = [
+        {
+            "name": "HirePulse — Django Job Tracker",
+            "role": "",
+            "tech_stack": ["Python", "Django"],
+            "description": "Built REST APIs for job tracking.",
+            "url": "",
+            "live_url": "",
+        },
+        {
+            "name": "HirePulse",
+            "role": "Developer",
+            "tech_stack": ["Python"],
+            "description": "Duplicate short-name entry.",
+            "url": "",
+            "live_url": "",
+        },
+    ]
+
+    merged = _ground_project_entries(
+        llm_raw=llm_raw,
+        heuristic_entries=heuristic_entries,
+        text_lower=cv_text.lower(),
+        allowed_urls=[
+            "https://github.com/amnatariq-dev/hirepulse",
+            "https://hirepulse.vercel.app",
+        ],
+    )
+    assert len(merged) == 1
+    proj = merged[0]
+    assert proj["name"] == "HirePulse"
+    assert proj["raw_heading"] == "HirePulse - Django Job Tracker"
+    assert proj["role"] == "Backend Developer"
+    assert proj["url"] == "https://github.com/amnatariq-dev/hirepulse"
+    assert proj["live_url"] == "https://hirepulse.vercel.app"
+    assert proj["highlights"] == ["Implemented filtering and JWT authentication."]
+    stack_low = {s.lower() for s in proj["tech_stack"]}
+    assert {"python", "django", "django rest framework (drf)", "postgresql"} <= stack_low
+
+
+def test_ground_project_entries_keeps_shared_prefix_projects_separate():
+    from integrations.document_parser import _ground_project_entries
+
+    cv_text = (
+        "HirePulse - Django Web Tracker\n"
+        "https://github.com/dev/hirepulse\n"
+        "HirePulse Mobile - React Native Companion\n"
+        "https://github.com/dev/hirepulse-mobile\n"
+    )
+    heuristic_entries = [
+        {
+            "name": "HirePulse",
+            "raw_heading": "HirePulse - Django Web Tracker",
+            "role": "Backend Developer",
+            "tech_stack": ["Python", "Django"],
+            "description": "Django Web Tracker.",
+            "highlights": ["Built web API."],
+            "url": "https://github.com/dev/hirepulse",
+            "live_url": "",
+        },
+        {
+            "name": "HirePulse Mobile",
+            "raw_heading": "HirePulse Mobile - React Native Companion",
+            "role": "Mobile Developer",
+            "tech_stack": ["TypeScript"],
+            "description": "React Native Companion.",
+            "highlights": ["Built mobile UI."],
+            "url": "https://github.com/dev/hirepulse-mobile",
+            "live_url": "",
+        },
+    ]
+    llm_raw = [
+        {
+            "name": "HirePulse",
+            "role": "Backend Developer",
+            "tech_stack": ["Django"],
+            "description": "Django Web Tracker.",
+            "url": "https://github.com/dev/hirepulse",
+            "live_url": "",
+        },
+        {
+            "name": "HirePulse Mobile",
+            "role": "Mobile Developer",
+            "tech_stack": ["TypeScript"],
+            "description": "React Native Companion.",
+            "url": "https://github.com/dev/hirepulse-mobile",
+            "live_url": "",
+        },
+    ]
+
+    merged = _ground_project_entries(
+        llm_raw=llm_raw,
+        heuristic_entries=heuristic_entries,
+        text_lower=cv_text.lower(),
+        allowed_urls=[
+            "https://github.com/dev/hirepulse",
+            "https://github.com/dev/hirepulse-mobile",
+        ],
+    )
+    assert len(merged) == 2
+    by_name = {p["name"]: p for p in merged}
+    assert set(by_name.keys()) == {"HirePulse", "HirePulse Mobile"}
+    assert by_name["HirePulse"]["url"] == "https://github.com/dev/hirepulse"
+    assert by_name["HirePulse Mobile"]["url"] == "https://github.com/dev/hirepulse-mobile"

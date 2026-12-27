@@ -20,8 +20,12 @@ services:
         sync: false # Render/Supabase PostgreSQL URI (postgres://, postgresql://, or postgresql+psycopg://)
       - key: FRONTEND_URL
         value: https://career-pilot6.vercel.app
+      - key: CORS_ORIGINS
+        sync: false # Optional extra comma-separated allowed origins
       - key: CORS_ORIGIN_REGEX
         value: ^https://career-pilot[a-z0-9-]*\.vercel\.app$
+      - key: GOOGLE_OAUTH_REDIRECT_URI
+        sync: false # Optional: https://<your-render-url>/api/oauth/google/callback
       - key: ADMIN_EMAILS
         sync: false
       - key: RATE_LIMIT_ENABLED
@@ -52,7 +56,5 @@ services:
         value: "0"
       - key: STRICT_NO_FABRICATION
         value: "true"
-      - key: GITHUB_USERNAME
-        value: kinzaw133-cmyk
       - key: GITHUB_TOKEN
         sync: false

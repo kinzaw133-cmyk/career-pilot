@@ -624,3 +624,19 @@ def test_production_health_redacts_internal_details_and_oauth_and_interview_guar
     unhealthy = db_session.check_db_health()
     assert unhealthy["status"] == "unhealthy"
     assert "secret_pw" not in unhealthy["error"]
+
+
+def test_production_cors_excludes_localhost_origins(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "app_env", "development")
+    monkeypatch.setattr(settings, "frontend_url", "https://career-pilot6.vercel.app")
+    monkeypatch.setattr(settings, "cors_origins", "")
+    dev_origins = settings.cors_allowed_origins
+    assert "http://localhost:3000" in dev_origins
+    assert "http://127.0.0.1:8000" in dev_origins
+    assert "https://career-pilot6.vercel.app" in dev_origins
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    prod_origins = settings.cors_allowed_origins
+    assert prod_origins == ["https://career-pilot6.vercel.app"]
+    assert not any("localhost" in o or "127.0.0.1" in o for o in prod_origins)
