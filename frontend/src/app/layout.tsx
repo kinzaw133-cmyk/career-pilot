@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { AuthProvider } from "@/context/AuthContext";
 import "./globals.css";
 import "./theme.css";
-import { ThemeToggle } from "@/components/ThemeToggle";
 
 export const metadata: Metadata = {
   title: "CareerPilot AI — Your Personal AI Career Operating System",
@@ -19,7 +18,6 @@ export default function RootLayout({
     <html lang="en">
       <body>
         <AuthProvider>{children}</AuthProvider>
-        <ThemeToggle />
       </body>
     </html>
   );
