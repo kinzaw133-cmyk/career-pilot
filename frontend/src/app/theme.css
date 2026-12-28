@@ -1,0 +1,184 @@
+/* CareerPilot hybrid workspace theme layer.
+   Loaded after globals.css so existing components inherit the same tokens. */
+:root {
+  color-scheme: light;
+  --bg: #f5f7fb;
+  --surface: #ffffff;
+  --surface-alt: #f8faff;
+  --surface-muted: #eef2f8;
+  --border: #e4e9f2;
+  --border-strong: #cbd5e1;
+  --text: #101828;
+  --text-secondary: #344054;
+  --muted: #667085;
+  --muted-light: #98a2b3;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eff6ff;
+  --primary-border: #bfdbfe;
+  --primary-ink: #1d4ed8;
+  --brand-gradient: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, .16);
+  --radius: 14px;
+  --radius-lg: 18px;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #111c2d;
+  --surface-alt: #142238;
+  --surface-muted: #1a2a40;
+  --border: #26364d;
+  --border-strong: #3a4d66;
+  --text: #edf4ff;
+  --text-secondary: #c3d0e1;
+  --muted: #91a2b8;
+  --muted-light: #71839b;
+  --sidebar-bg: #08111f;
+  --sidebar-surface: #132238;
+  --sidebar-border: #1c2c42;
+  --sidebar-text: #9aabc0;
+  --sidebar-text-active: #ffffff;
+  --sidebar-group: #71839b;
+  --primary: #38bdf8;
+  --primary-hover: #0ea5e9;
+  --primary-soft: #102c42;
+  --primary-border: #1c526f;
+  --primary-ink: #7dd3fc;
+  --brand-gradient: linear-gradient(135deg, #2563eb 0%, #0891b2 100%);
+  --secondary: #10b981;
+  --secondary-hover: #059669;
+  --success: #10b981;
+  --success-soft: #0e302b;
+  --success-border: #145448;
+  --success-ink: #6ee7b7;
+  --accent: #fbbf24;
+  --accent-soft: #352b16;
+  --accent-border: #6b4f1d;
+  --accent-ink: #fcd34d;
+  --warning: #fbbf24;
+  --warning-soft: #352b16;
+  --danger: #fb7185;
+  --danger-soft: #3b1d2a;
+  --danger-border: #713044;
+  --danger-ink: #fda4af;
+  --info-soft: #142c49;
+  --info-border: #244d7a;
+  --info-ink: #93c5fd;
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, .18);
+  --shadow: 0 2px 10px rgba(0, 0, 0, .16);
+  --shadow-md: 0 8px 26px rgba(0, 0, 0, .24);
+  --shadow-lg: 0 20px 55px rgba(0, 0, 0, .38);
+  --focus-ring: 0 0 0 3px rgba(56, 189, 248, .2);
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  transition: background-color .18s ease, color .18s ease;
+}
+
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] .stat-card,
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .step-pill {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .hero-banner {
+  background: linear-gradient(125deg, #10233b 0%, #142c49 58%, #123b55 100%);
+  border: 1px solid #25445f;
+}
+
+:root[data-theme="dark"] .field input,
+:root[data-theme="dark"] .field select,
+:root[data-theme="dark"] .field textarea,
+:root[data-theme="dark"] .input-inline,
+:root[data-theme="dark"] .mono-editor {
+  background: #0c1727 !important;
+  border-color: var(--border);
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .tab-strip {
+  background: #0d1929;
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .tab-chip.active {
+  background: #20344d;
+  color: #f8fbff;
+}
+
+:root[data-theme="dark"] .btn-secondary {
+  background: #17263a;
+  color: var(--text-secondary);
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .btn-secondary:hover {
+  background: #20344d;
+  color: #fff;
+}
+
+:root[data-theme="dark"] .btn-ghost:hover,
+:root[data-theme="dark"] .quick-tile:hover {
+  background: #1b2d44;
+  color: var(--text);
+}
+
+:root[data-theme="dark"] .list-row,
+:root[data-theme="dark"] .sidebar-footer {
+  border-color: var(--border);
+}
+
+:root[data-theme="dark"] .alert-error { background: #3b1d2a; color: #fda4af; border-color: #713044; }
+:root[data-theme="dark"] .alert-success { background: #0e302b; color: #6ee7b7; border-color: #145448; }
+:root[data-theme="dark"] .alert-warning { background: #352b16; color: #fcd34d; border-color: #6b4f1d; }
+:root[data-theme="dark"] .alert-info { background: #142c49; color: #93c5fd; border-color: #244d7a; }
+
+.theme-toggle {
+  position: fixed;
+  right: 22px;
+  bottom: 20px;
+  z-index: 90;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-md);
+  font: 600 12px/1.2 inherit;
+  cursor: pointer;
+  transition: transform .16s ease, background .16s ease, border-color .16s ease;
+}
+.theme-toggle:hover { transform: translateY(-2px); border-color: var(--primary); }
+.theme-toggle-icon { color: var(--primary); font-size: 17px; line-height: 1; }
+.theme-toggle-label { letter-spacing: .01em; }
+@media (max-width: 640px) {
+  .theme-toggle { right: 14px; bottom: 14px; padding: 9px 12px; }
+  .theme-toggle-label { display: none; }
+}
+
+/* Compact, task-first hybrid shell inspired by modern job-workflow products. */
+.app-shell { grid-template-columns: 248px minmax(0, 1fr); }
+.sidebar { padding: 16px 11px; }
+.sidebar-brand { padding-bottom: 14px; }
+.nav-btn { padding: 9px 10px; font-size: 13px; }
+.main-area { max-width: 1480px; padding: 28px clamp(18px, 3vw, 42px) 64px; }
+.topbar { align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--border); }
+.topbar-title { font-size: clamp(22px, 2vw, 27px); }
+.card, .stat-card { border-radius: 14px; }
+.stat-card { padding: 17px 18px; }
+.card { padding: 19px 21px; }
+:root[data-theme="dark"] .main-area { background: transparent; }
+@media (max-width: 960px) {
+  .app-shell { grid-template-columns: 1fr; }
+  .main-area { padding: 20px 16px 56px; }
+}

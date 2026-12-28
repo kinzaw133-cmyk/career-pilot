@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "@/context/AuthContext";
 import "./globals.css";
+import "./theme.css";
 
 export const metadata: Metadata = {
   title: "CareerPilot AI — Your Personal AI Career Operating System",

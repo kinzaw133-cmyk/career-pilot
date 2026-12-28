@@ -30,6 +30,7 @@ import { InboxPanel } from "@/components/InboxPanel";
 import { InterviewsPanel } from "@/components/InterviewsPanel";
 import { JobsPanel } from "@/components/JobsPanel";
 import { ResumeTailorStudio } from "@/components/ResumeTailorStudio";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import type { CVDocument, DashboardSummary, GitHubRepo } from "@/lib/types";
@@ -434,6 +435,7 @@ export default function DashboardPage() {
               </div>
             </div>
             <div className="row-actions">
+              <ThemeToggle />
               <button
                 className="btn btn-primary"
                 disabled={orchestrating}
